@@ -14,6 +14,7 @@ import {
 import type { SeasonPreviewResponse } from '@/api/client';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { SupportedSitesHelp } from '@/components/SupportedSitesHelp';
 import { formatSeasonLabel } from '@/lib/seasonLabel';
 import { cn } from 'cn';
 
@@ -122,9 +123,12 @@ export function UrlDownloadForm() {
       <p className="text-xs font-semibold uppercase tracking-[0.12em] text-[#2c5c8e] dark:text-[#76a9dd]">
         Nouveau téléchargement
       </p>
-      <h1 className="mt-2 font-display text-[32px] font-normal tracking-tight text-foreground">
-        Ajouter une saison
-      </h1>
+      <div className="mt-2 flex items-center gap-2">
+        <h1 className="font-display text-[32px] font-normal tracking-tight text-foreground">
+          Ajouter une saison
+        </h1>
+        <SupportedSitesHelp />
+      </div>
 
       <form
         onSubmit={(e) => {
