@@ -20,6 +20,7 @@ from anime_downloader.api.schemas import (
     RetryFailedRequest,
     SeasonPreviewResponse,
 )
+from anime_downloader.application.cancel_job import cancel_job
 from anime_downloader.application.dismiss_job import (
     dismiss_completed_jobs,
     dismiss_job,
@@ -176,6 +177,21 @@ def dismiss_job_endpoint(
     worker: Annotated[DownloadWorker, Depends(get_worker)],
 ) -> JobResponse:
     job = dismiss_job(id, jobs, clock)
+    return _job_response(job, worker)
+
+
+@router.post(
+    "/{id}/cancel",
+    response_model=JobResponse,
+    operation_id="cancelJob",
+    responses={404: {"model": ErrorResponse}, 409: {"model": ErrorResponse}},
+)
+def cancel_job_endpoint(
+    id: str,
+    jobs: Annotated[JobRepository, Depends(get_job_repository)],
+    worker: Annotated[DownloadWorker, Depends(get_worker)],
+) -> JobResponse:
+    job = cancel_job(id, jobs, worker)
     return _job_response(job, worker)
 
 

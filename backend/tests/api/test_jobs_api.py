@@ -11,6 +11,7 @@ import pytest
 
 from anime_downloader.api.main import app as exported_app, create_app
 from anime_downloader.application.start_season_download import start_season_download
+from anime_downloader.domain.errors import DownloadCancelled
 from anime_downloader.domain.model import (
     DownloadJob,
     Episode,
@@ -399,6 +400,81 @@ def test_dismiss_active_job_conflict(tmp_path: Path) -> None:
         release.set()
 
 
+def test_cancel_job_endpoint(tmp_path: Path) -> None:
+    release = threading.Event()
+
+    class GatedDownloader:
+        def download(self, media, destination, *, on_progress=None, should_abort=None):
+            release.wait(timeout=5.0)
+            if should_abort and should_abort():
+                raise DownloadCancelled()
+            return FakeMediaDownloader().download(media, destination)
+
+    app = _app_with_fake_season(tmp_path, downloader=GatedDownloader())
+    with TestClient(app) as client:
+        created = client.post(
+            "/api/jobs", json={"url": "https://fake.local/season/fake-show/1"}
+        )
+        job_id = created.json()["id"]
+        _poll_until(
+            lambda: client.get(f"/api/jobs/{job_id}").json()["status"] == "running"
+        )
+        resp = client.post(f"/api/jobs/{job_id}/cancel")
+        assert resp.status_code == 200
+        assert resp.json()["status"] == "cancelled"
+        release.set()
+        _poll_until(
+            lambda: client.get(f"/api/jobs/{job_id}").json()["status"] == "cancelled"
+        )
+
+
+def test_cancel_completed_conflict(tmp_path: Path) -> None:
+    app = _app_with_fake_season(tmp_path)
+    with TestClient(app) as client:
+        created = client.post(
+            "/api/jobs",
+            json={"url": "https://fake.local/season/fake-show/1"},
+        )
+        assert created.status_code == 201
+        job_id = created.json()["id"]
+        _poll_until(
+            lambda: client.get(f"/api/jobs/{job_id}").json()["status"] == "completed"
+        )
+        resp = client.post(f"/api/jobs/{job_id}/cancel")
+        assert resp.status_code == 409
+
+
+def test_dismiss_cancelled_job(tmp_path: Path) -> None:
+    release = threading.Event()
+
+    class GatedDownloader:
+        def download(self, media, destination, *, on_progress=None, should_abort=None):
+            release.wait(timeout=5.0)
+            if should_abort and should_abort():
+                raise DownloadCancelled()
+            return FakeMediaDownloader().download(media, destination)
+
+    app = _app_with_fake_season(tmp_path, downloader=GatedDownloader())
+    with TestClient(app) as client:
+        created = client.post(
+            "/api/jobs", json={"url": "https://fake.local/season/fake-show/1"}
+        )
+        job_id = created.json()["id"]
+        _poll_until(
+            lambda: client.get(f"/api/jobs/{job_id}").json()["status"] == "running"
+        )
+        cancel_resp = client.post(f"/api/jobs/{job_id}/cancel")
+        assert cancel_resp.status_code == 200
+        release.set()
+        _poll_until(
+            lambda: client.get(f"/api/jobs/{job_id}").json()["status"] == "cancelled"
+        )
+        dismissed = client.post(f"/api/jobs/{job_id}/dismiss")
+        assert dismissed.status_code == 200
+        assert dismissed.json()["dismissed_at"] is not None
+        assert all(j["id"] != job_id for j in client.get("/api/jobs").json())
+
+
 def test_dismiss_completed_endpoint_counts(tmp_path: Path) -> None:
     app = _app_with_fake_season(tmp_path)
     with TestClient(app) as client:
@@ -474,6 +550,7 @@ def test_exported_openapi_json_matches_app_schema() -> None:
         "/api/jobs/dismiss-completed",
         "/api/jobs/{id}",
         "/api/jobs/{id}/dismiss",
+        "/api/jobs/{id}/cancel",
         "/api/library",
     }
 
