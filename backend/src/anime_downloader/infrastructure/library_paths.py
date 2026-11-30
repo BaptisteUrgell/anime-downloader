@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+KAI_SEASON_NUMBER = -1
+
 
 def sanitize_segment(value: str) -> str:
     cleaned = value.replace("/", "_").replace("\\", "_").replace("\x00", "").strip()
@@ -15,8 +17,16 @@ def series_folder_name(series_title: str, release_year: int | None) -> str:
     return sanitize_segment(f"{series_title} ({year_label})")
 
 
+def _season_tag(season_number: int) -> str:
+    if season_number == KAI_SEASON_NUMBER:
+        return "kai"
+    if season_number < 1:
+        raise ValueError(f"Invalid season_number: {season_number!r}")
+    return f"{season_number:02d}"
+
+
 def season_folder_name(season_number: int) -> str:
-    return f"Season {season_number:02d}"
+    return f"Season {_season_tag(season_number)}"
 
 
 def episode_filename(
@@ -24,7 +34,7 @@ def episode_filename(
 ) -> str:
     safe_title = sanitize_segment(series_title)
     safe_ext = sanitize_segment(ext.lstrip("."))
-    return f"{safe_title} S{season_number:02d}E{episode_number:02d}.{safe_ext}"
+    return f"{safe_title} S{_season_tag(season_number)}E{episode_number:02d}.{safe_ext}"
 
 
 def build_episode_path(
