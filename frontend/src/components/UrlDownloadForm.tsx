@@ -14,6 +14,7 @@ import {
 import type { SeasonPreviewResponse } from '@/api/client';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { formatSeasonLabel } from '@/lib/seasonLabel';
 import { cn } from 'cn';
 
 const urlSchema = z.string().trim().url('Veuillez saisir une URL valide.');
@@ -212,7 +213,7 @@ export function UrlDownloadForm() {
                   <StatusStrip variant="success">
                     « {previewState.preview.episode_count} épisodes seront téléchargés » —{' '}
                     {previewState.preview.series_title} (Saison{' '}
-                    {previewState.preview.season_number})
+                    {formatSeasonLabel(previewState.preview.season_number)})
                   </StatusStrip>
                 )}
 
