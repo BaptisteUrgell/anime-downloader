@@ -552,5 +552,8 @@ def test_exported_openapi_json_matches_app_schema() -> None:
         "/api/jobs/{id}/dismiss",
         "/api/jobs/{id}/cancel",
         "/api/library",
+        "/api/library/series/{id}",
+        "/api/library/seasons/{id}",
+        "/api/library/episodes/{id}",
     }
 

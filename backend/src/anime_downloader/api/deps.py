@@ -183,6 +183,12 @@ def get_worker(
     return container.worker
 
 
+def get_library_root(
+    container: Annotated[AppContainer, Depends(get_container)],
+) -> Path:
+    return container.library_root
+
+
 def get_clock(
     container: Annotated[AppContainer, Depends(get_container)],
 ) -> Clock:
