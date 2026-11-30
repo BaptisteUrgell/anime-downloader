@@ -39,7 +39,10 @@ def list_library_endpoint(
     "/series/{id}",
     status_code=status.HTTP_204_NO_CONTENT,
     operation_id="deleteSeries",
-    responses={404: {"model": ErrorResponse}},
+    responses={
+        404: {"model": ErrorResponse},
+        409: {"model": ErrorResponse},
+    },
 )
 def delete_series_endpoint(
     id: str,
@@ -62,7 +65,10 @@ def delete_series_endpoint(
     "/seasons/{id}",
     status_code=status.HTTP_204_NO_CONTENT,
     operation_id="deleteSeason",
-    responses={404: {"model": ErrorResponse}},
+    responses={
+        404: {"model": ErrorResponse},
+        409: {"model": ErrorResponse},
+    },
 )
 def delete_season_endpoint(
     id: str,
@@ -85,7 +91,10 @@ def delete_season_endpoint(
     "/episodes/{id}",
     status_code=status.HTTP_204_NO_CONTENT,
     operation_id="deleteEpisode",
-    responses={404: {"model": ErrorResponse}},
+    responses={
+        404: {"model": ErrorResponse},
+        409: {"model": ErrorResponse},
+    },
 )
 def delete_episode_endpoint(
     id: str,

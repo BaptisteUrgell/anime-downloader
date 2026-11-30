@@ -70,6 +70,7 @@ class DownloadWorker:
 
         self._queue: queue.Queue[str | None] = queue.Queue()
         self._lock = threading.Lock()
+        self._job_idle = threading.Condition(self._lock)
         self._queued_or_active: set[str] = set()
         self._download_progress: dict[str, JobDownloadProgress] = {}
         self._idle_event = threading.Event()
@@ -147,6 +148,21 @@ class DownloadWorker:
     def wait_idle(self, timeout: float = 5.0) -> bool:
         return self._idle_event.wait(timeout=timeout)
 
+    def wait_cancelled(self, job_id: str, timeout: float = 5.0) -> bool:
+        """Return True once ``job_id`` is no longer queued or inside ``_process_job``.
+
+        False means the timeout elapsed and the worker may still write files
+        or library rows for that job.
+        """
+        deadline = time.monotonic() + timeout
+        with self._job_idle:
+            while job_id in self._queued_or_active:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    return False
+                self._job_idle.wait(timeout=remaining)
+            return True
+
     def request_cancel(self, job_id: str) -> None:
         with self._lock:
             self._cancelled_ids.add(job_id)
@@ -183,6 +199,7 @@ class DownloadWorker:
                     self._abort_events.pop(item, None)
                     if not self._queued_or_active:
                         self._idle_event.set()
+                    self._job_idle.notify_all()
                 self._queue.task_done()
 
     def _process_job(self, job_id: str) -> None:

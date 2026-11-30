@@ -5,7 +5,8 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
-from anime_downloader.api.main import create_app
+from anime_downloader.api.main import _status_for_domain_error, create_app
+from anime_downloader.domain.errors import LibraryDeleteConflict
 from anime_downloader.domain.model import Episode, EpisodeStatus, Season
 from anime_downloader.infrastructure.adapter_registry import AdapterRegistry
 from anime_downloader.infrastructure.http_downloader import FakeMediaDownloader
@@ -81,6 +82,10 @@ def _seed_second_season(
         )
     )
     return season_id
+
+
+def test_library_delete_conflict_maps_to_409() -> None:
+    assert _status_for_domain_error(LibraryDeleteConflict("busy")) == 409
 
 
 def test_delete_series_returns_204_clears_library_and_disk(tmp_path: Path) -> None:

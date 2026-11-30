@@ -155,10 +155,22 @@ class SqlAlchemyLibraryRepository:
 
     def delete_series(self, series_id: str) -> None:
         with self._session_factory() as session:
+            seasons = session.scalars(
+                select(SeasonRow).where(SeasonRow.series_id == series_id)
+            ).all()
+            season_ids = [season.id for season in seasons]
+            if season_ids:
+                episodes = session.scalars(
+                    select(EpisodeRow).where(EpisodeRow.season_id.in_(season_ids))
+                ).all()
+                for episode in episodes:
+                    session.delete(episode)
+                for season in seasons:
+                    session.delete(season)
             row = session.get(SeriesRow, series_id)
             if row is not None:
                 session.delete(row)
-                session.commit()
+            session.commit()
 
     def delete_season(self, season_id: str) -> None:
         with self._session_factory() as session:

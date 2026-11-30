@@ -1224,6 +1224,58 @@ def test_worker_cancel_on_final_attempt_resets_episode_to_pending(env) -> None:
     assert episode.error_message is None
 
 
+def test_wait_cancelled_false_while_active_then_clears_bookkeeping(env) -> None:
+    jobs, library, library_root = env
+    registry = AdapterRegistry([FakeSeasonAdapter(episode_count=1)])
+    ids = UuidIdGenerator()
+    entered = threading.Event()
+    release = threading.Event()
+
+    class _Hold:
+        def download(self, media, destination, *, on_progress=None, should_abort=None):
+            entered.set()
+            assert release.wait(timeout=5)
+            if should_abort and should_abort():
+                raise DownloadCancelled()
+            return FakeMediaDownloader(payload=b"ok").download(
+                media,
+                destination,
+                on_progress=on_progress,
+                should_abort=should_abort,
+            )
+
+    job = start_season_download(
+        url="https://fake.local/season/fake-show/1",
+        registry=registry,
+        jobs=jobs,
+        library=library,
+        ids=ids,
+    )
+    worker = DownloadWorker(
+        jobs=jobs,
+        library=library,
+        registry=registry,
+        downloader=_Hold(),
+        library_root=library_root,
+        sleep=lambda _: None,
+    )
+    worker.start_background()
+    try:
+        worker.enqueue(job.id)
+        assert entered.wait(timeout=5)
+        assert worker.wait_cancelled(job.id, timeout=0.05) is False
+        worker.request_cancel(job.id)
+        release.set()
+        assert worker.wait_cancelled(job.id, timeout=5) is True
+        with worker._lock:
+            assert job.id not in worker._queued_or_active
+            assert job.id not in worker._cancelled_ids
+            assert job.id not in worker._abort_events
+        assert worker._thread is not None and worker._thread.is_alive()
+    finally:
+        worker.stop()
+
+
 def test_worker_module_has_top_level_imports_only() -> None:
     worker_file = (
         Path(__file__).resolve().parents[2]

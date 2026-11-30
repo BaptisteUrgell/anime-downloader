@@ -5,6 +5,7 @@ from collections.abc import Callable
 from anime_downloader.application.cancel_job import cancel_job
 from anime_downloader.domain.errors import (
     EpisodeNotFound,
+    LibraryDeleteConflict,
     SeasonNotFound,
     SeriesNotFound,
 )
@@ -17,6 +18,7 @@ from anime_downloader.domain.ports import (
 )
 
 _ACTIVE = frozenset({JobStatus.PENDING, JobStatus.RUNNING})
+_CANCEL_WAIT_TIMEOUT = 5.0
 
 
 def delete_series(
@@ -94,11 +96,22 @@ def _cancel_active_jobs(
     worker: JobCanceller,
     matches: Callable[[DownloadJob], bool],
 ) -> None:
+    waiting: list[str] = []
     for job in jobs.list_jobs():
-        if job.status not in _ACTIVE:
+        if not matches(job):
             continue
-        if matches(job):
+        if job.status in _ACTIVE:
             cancel_job(job.id, jobs, worker)
+            waiting.append(job.id)
+        elif job.status == JobStatus.CANCELLED:
+            # A previous attempt may have cancelled the job and then timed out
+            # while the worker was still inside the download.
+            waiting.append(job.id)
+    for job_id in waiting:
+        if not worker.wait_cancelled(job_id, timeout=_CANCEL_WAIT_TIMEOUT):
+            raise LibraryDeleteConflict(
+                f"Download for job {job_id} is still active; retry delete"
+            )
 
 
 def _unlink_episode_file(disk: LibraryDisk, episode: Episode) -> None:

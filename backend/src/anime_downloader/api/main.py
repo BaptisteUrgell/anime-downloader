@@ -19,6 +19,7 @@ from anime_downloader.domain.errors import (
     JobCannotBeCancelled,
     JobCannotBeDismissed,
     JobNotFound,
+    LibraryDeleteConflict,
     NoAdapterFound,
     NoFailedEpisodes,
     SeasonNotFound,
@@ -45,7 +46,13 @@ def _status_for_domain_error(exc: DomainError) -> int:
     ):
         return status.HTTP_404_NOT_FOUND
     if isinstance(
-        exc, (NoFailedEpisodes, JobCannotBeDismissed, JobCannotBeCancelled)
+        exc,
+        (
+            NoFailedEpisodes,
+            JobCannotBeDismissed,
+            JobCannotBeCancelled,
+            LibraryDeleteConflict,
+        ),
     ):
         return status.HTTP_409_CONFLICT
     if isinstance(exc, DiscoveryFailed):
