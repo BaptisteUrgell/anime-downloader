@@ -261,6 +261,28 @@ def test_upsert_series_by_id_updates_release_year(session_factory) -> None:
     ]
 
 
+def test_get_series_season_and_delete_episode(session_factory) -> None:
+    repo = SqlAlchemyLibraryRepository(session_factory)
+    repo.upsert_series(Series(id="s1", title="Show", release_year=2020))
+    repo.upsert_season(Season(id="sea1", series_id="s1", number=1))
+    repo.upsert_episode(
+        Episode(
+            id="e1",
+            season_id="sea1",
+            number=1,
+            title=None,
+            status=EpisodeStatus.COMPLETED,
+            source_url="https://x/1",
+            file_path="/tmp/a.mp4",
+        )
+    )
+    assert repo.get_series("s1").title == "Show"
+    assert repo.get_season("sea1").number == 1
+    repo.delete_episode("e1")
+    assert repo.list_episodes("sea1") == []
+    repo.delete_episode("missing")  # no error
+
+
 def test_delete_series_removes_series(session_factory) -> None:
     repo = SqlAlchemyLibraryRepository(session_factory)
     repo.upsert_series(Series(id="s1", title="Show", release_year=2020))
