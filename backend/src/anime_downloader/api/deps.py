@@ -10,6 +10,7 @@ from sqlalchemy import Engine
 
 from anime_downloader.domain.model import MediaLocator
 from anime_downloader.domain.ports import (
+    AbortCheck,
     AdapterRegistry as AdapterRegistryPort,
     Clock,
     IdGenerator,
@@ -68,12 +69,21 @@ class DefaultMediaDownloader:
         destination: str,
         *,
         on_progress: ProgressCallback | None = None,
+        should_abort: AbortCheck | None = None,
     ) -> str:
         if _is_hls_or_dash_url(media.url):
             return self._ytdlp.download(
-                media, destination, on_progress=on_progress
+                media,
+                destination,
+                on_progress=on_progress,
+                should_abort=should_abort,
             )
-        return self._http.download(media, destination, on_progress=on_progress)
+        return self._http.download(
+            media,
+            destination,
+            on_progress=on_progress,
+            should_abort=should_abort,
+        )
 
 
 @dataclass

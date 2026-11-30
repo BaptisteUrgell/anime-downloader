@@ -100,7 +100,7 @@ def test_create_job_returns_pending_or_running_and_completes_library(
     release_download = threading.Event()
 
     class GatedDownloader:
-        def download(self, media: MediaLocator, destination: str, *, on_progress=None) -> str:
+        def download(self, media: MediaLocator, destination: str, *, on_progress=None, should_abort=None) -> str:
             release_download.wait(timeout=5.0)
             return FakeMediaDownloader(payload=b"video-data").download(
                 media, destination
@@ -199,7 +199,7 @@ def test_retry_failed_endpoint_enqueues_job_and_recovers_failed_episodes(
     fail_ep2 = True
 
     class ToggleDownloader:
-        def download(self, media: MediaLocator, destination: str, *, on_progress=None) -> str:
+        def download(self, media: MediaLocator, destination: str, *, on_progress=None, should_abort=None) -> str:
             if fail_ep2 and media.url.endswith("/2.mp4"):
                 raise ConnectionError("cdn 503")
             return FakeMediaDownloader().download(media, destination)
@@ -380,7 +380,7 @@ def test_dismiss_active_job_conflict(tmp_path: Path) -> None:
     release = threading.Event()
 
     class GatedDownloader:
-        def download(self, media, destination, *, on_progress=None) -> str:
+        def download(self, media, destination, *, on_progress=None, should_abort=None) -> str:
             release.wait(timeout=5.0)
             return FakeMediaDownloader(payload=b"x").download(media, destination)
 

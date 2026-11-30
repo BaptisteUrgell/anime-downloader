@@ -19,7 +19,7 @@ def test_default_downloader_routes_hls_to_ytdlp(tmp_path: Path) -> None:
     calls: list[str] = []
 
     class RecordingYtDlp:
-        def download(self, media: MediaLocator, destination: str, *, on_progress=None) -> str:
+        def download(self, media: MediaLocator, destination: str, *, on_progress=None, should_abort=None) -> str:
             calls.append(media.url)
             path = Path(destination).with_suffix(".mp4")
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -27,7 +27,7 @@ def test_default_downloader_routes_hls_to_ytdlp(tmp_path: Path) -> None:
             return str(path)
 
     class BoomHttp:
-        def download(self, media: MediaLocator, destination: str, *, on_progress=None) -> str:
+        def download(self, media: MediaLocator, destination: str, *, on_progress=None, should_abort=None) -> str:
             raise AssertionError("HTTP downloader must not fetch HLS manifests")
 
     downloader = DefaultMediaDownloader(

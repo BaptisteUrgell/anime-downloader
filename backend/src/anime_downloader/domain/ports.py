@@ -16,6 +16,7 @@ from anime_downloader.domain.model import (
 
 # Report download completion from 0.0 to 100.0.
 ProgressCallback = Callable[[float], None]
+AbortCheck = Callable[[], bool]
 
 
 class SourceAdapter(Protocol):
@@ -42,6 +43,7 @@ class MediaDownloader(Protocol):
         destination: str,
         *,
         on_progress: ProgressCallback | None = None,
+        should_abort: AbortCheck | None = None,
     ) -> str: ...
 
 
