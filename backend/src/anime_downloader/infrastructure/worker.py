@@ -208,7 +208,7 @@ class DownloadWorker:
         running_status, running_error = self._respect_cancel(
             job.id, JobStatus.RUNNING, None
         )
-        job = self._jobs.save(
+        job = self._save_respecting_cancel(
             DownloadJob(
                 id=job.id,
                 source_url=job.source_url,
@@ -236,7 +236,8 @@ class DownloadWorker:
             return
 
         if self._is_job_cancelled(job.id):
-            self._finish_cancelled(job)
+            if job.status != JobStatus.CANCELLED:
+                self._finish_cancelled(job)
             return
 
         if not episodes:
@@ -314,7 +315,7 @@ class DownloadWorker:
         final_status, final_error = self._respect_cancel(
             job.id, final_status, final_error
         )
-        self._jobs.save(
+        self._save_respecting_cancel(
             DownloadJob(
                 id=job.id,
                 source_url=job.source_url,
@@ -420,7 +421,7 @@ class DownloadWorker:
         hierarchy_status, hierarchy_error = self._respect_cancel(
             job.id, JobStatus.RUNNING, None
         )
-        updated_job = self._jobs.save(
+        updated_job = self._save_respecting_cancel(
             DownloadJob(
                 id=job.id,
                 source_url=job.source_url,
@@ -519,6 +520,10 @@ class DownloadWorker:
             finally:
                 self._end_abort_watch(job_id)
 
+        if self._is_job_cancelled(job_id):
+            self._reset_episode_pending(episode)
+            return _DOWNLOAD_CANCELLED
+
         self._library.upsert_episode(
             Episode(
                 id=episode.id,
@@ -561,7 +566,7 @@ class DownloadWorker:
         status, error_message = self._respect_cancel(
             job.id, status, job.error_message
         )
-        return self._jobs.save(
+        return self._save_respecting_cancel(
             DownloadJob(
                 id=job.id,
                 source_url=job.source_url,
@@ -580,7 +585,7 @@ class DownloadWorker:
         if self._is_job_cancelled(job.id):
             self._finish_cancelled(job)
             return
-        self._jobs.save(
+        self._save_respecting_cancel(
             DownloadJob(
                 id=job.id,
                 source_url=job.source_url,
@@ -594,6 +599,15 @@ class DownloadWorker:
                 error_message=error_message,
             )
         )
+
+    def _save_respecting_cancel(self, job: DownloadJob) -> DownloadJob:
+        """Save, then finish as cancelled if a cancel landed during that save."""
+        saved = self._jobs.save(job)
+        if saved.status == JobStatus.CANCELLED or not self._is_job_cancelled(saved.id):
+            return saved
+        self._finish_cancelled(saved)
+        repaired = self._jobs.get(saved.id)
+        return repaired if repaired is not None else saved
 
     def _is_job_cancelled(self, job_id: str) -> bool:
         if self._is_cancelled(job_id):
