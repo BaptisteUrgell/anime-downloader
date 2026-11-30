@@ -119,10 +119,27 @@ class SqlAlchemyLibraryRepository:
             ).all()
             return [_to_episode(row) for row in rows]
 
+    def get_series(self, series_id: str) -> Series | None:
+        with self._session_factory() as session:
+            row = session.get(SeriesRow, series_id)
+            return _to_series(row) if row is not None else None
+
+    def get_season(self, season_id: str) -> Season | None:
+        with self._session_factory() as session:
+            row = session.get(SeasonRow, season_id)
+            return _to_season(row) if row is not None else None
+
     def get_episode(self, episode_id: str) -> Episode | None:
         with self._session_factory() as session:
             row = session.get(EpisodeRow, episode_id)
             return _to_episode(row) if row is not None else None
+
+    def delete_episode(self, episode_id: str) -> None:
+        with self._session_factory() as session:
+            row = session.get(EpisodeRow, episode_id)
+            if row is not None:
+                session.delete(row)
+                session.commit()
 
     def list_failed_episodes(self, season_id: str) -> list[Episode]:
         with self._session_factory() as session:
@@ -138,10 +155,22 @@ class SqlAlchemyLibraryRepository:
 
     def delete_series(self, series_id: str) -> None:
         with self._session_factory() as session:
+            seasons = session.scalars(
+                select(SeasonRow).where(SeasonRow.series_id == series_id)
+            ).all()
+            season_ids = [season.id for season in seasons]
+            if season_ids:
+                episodes = session.scalars(
+                    select(EpisodeRow).where(EpisodeRow.season_id.in_(season_ids))
+                ).all()
+                for episode in episodes:
+                    session.delete(episode)
+                for season in seasons:
+                    session.delete(season)
             row = session.get(SeriesRow, series_id)
             if row is not None:
                 session.delete(row)
-                session.commit()
+            session.commit()
 
     def delete_season(self, season_id: str) -> None:
         with self._session_factory() as session:

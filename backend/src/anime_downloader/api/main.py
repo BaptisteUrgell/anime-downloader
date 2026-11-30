@@ -14,12 +14,16 @@ from anime_downloader.api.routes_library import router as library_router
 from anime_downloader.domain.errors import (
     DiscoveryFailed,
     DomainError,
+    EpisodeNotFound,
     InvalidSourceUrl,
-    JobNotFound,
-    NoAdapterFound,
+    JobCannotBeCancelled,
     JobCannotBeDismissed,
+    JobNotFound,
+    LibraryDeleteConflict,
+    NoAdapterFound,
     NoFailedEpisodes,
     SeasonNotFound,
+    SeriesNotFound,
 )
 from anime_downloader.domain.ports import AdapterRegistry, MediaDownloader
 from anime_downloader.infrastructure.db.session import run_migrations
@@ -37,9 +41,19 @@ def _resolve_cors_origins() -> list[str]:
 def _status_for_domain_error(exc: DomainError) -> int:
     if isinstance(exc, (InvalidSourceUrl, NoAdapterFound)):
         return status.HTTP_400_BAD_REQUEST
-    if isinstance(exc, (JobNotFound, SeasonNotFound)):
+    if isinstance(
+        exc, (JobNotFound, SeasonNotFound, SeriesNotFound, EpisodeNotFound)
+    ):
         return status.HTTP_404_NOT_FOUND
-    if isinstance(exc, (NoFailedEpisodes, JobCannotBeDismissed)):
+    if isinstance(
+        exc,
+        (
+            NoFailedEpisodes,
+            JobCannotBeDismissed,
+            JobCannotBeCancelled,
+            LibraryDeleteConflict,
+        ),
+    ):
         return status.HTTP_409_CONFLICT
     if isinstance(exc, DiscoveryFailed):
         return status.HTTP_502_BAD_GATEWAY

@@ -8,6 +8,7 @@ import threading
 import time
 from urllib.parse import urlparse
 
+from anime_downloader.domain.errors import DownloadCancelled
 from anime_downloader.domain.model import (
     DownloadJob,
     Episode,
@@ -37,6 +38,13 @@ class JobDownloadProgress:
     percent: float | None = None
 
 
+class _DownloadCancelledSentinel:
+    pass
+
+
+_DOWNLOAD_CANCELLED = _DownloadCancelledSentinel()
+
+
 class DownloadWorker:
     def __init__(
         self,
@@ -62,12 +70,15 @@ class DownloadWorker:
 
         self._queue: queue.Queue[str | None] = queue.Queue()
         self._lock = threading.Lock()
+        self._job_idle = threading.Condition(self._lock)
         self._queued_or_active: set[str] = set()
         self._download_progress: dict[str, JobDownloadProgress] = {}
         self._idle_event = threading.Event()
         self._idle_event.set()
         self._stop_event = threading.Event()
         self._thread: threading.Thread | None = None
+        self._cancelled_ids: set[str] = set()
+        self._abort_events: dict[str, threading.Event] = {}
 
     def get_download_progress(self, job_id: str) -> JobDownloadProgress | None:
         with self._lock:
@@ -137,6 +148,32 @@ class DownloadWorker:
     def wait_idle(self, timeout: float = 5.0) -> bool:
         return self._idle_event.wait(timeout=timeout)
 
+    def wait_cancelled(self, job_id: str, timeout: float = 5.0) -> bool:
+        """Return True once ``job_id`` is no longer queued or inside ``_process_job``.
+
+        False means the timeout elapsed and the worker may still write files
+        or library rows for that job.
+        """
+        deadline = time.monotonic() + timeout
+        with self._job_idle:
+            while job_id in self._queued_or_active:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    return False
+                self._job_idle.wait(timeout=remaining)
+            return True
+
+    def request_cancel(self, job_id: str) -> None:
+        with self._lock:
+            self._cancelled_ids.add(job_id)
+            event = self._abort_events.get(job_id)
+        if event is not None:
+            event.set()
+
+    def _is_cancelled(self, job_id: str) -> bool:
+        with self._lock:
+            return job_id in self._cancelled_ids
+
     def stop(self, timeout: float = 5.0) -> None:
         with self._lock:
             thread = self._thread
@@ -158,30 +195,52 @@ class DownloadWorker:
                 self._clear_download_progress(item)
                 with self._lock:
                     self._queued_or_active.discard(item)
+                    self._cancelled_ids.discard(item)
+                    self._abort_events.pop(item, None)
                     if not self._queued_or_active:
                         self._idle_event.set()
+                    self._job_idle.notify_all()
                 self._queue.task_done()
 
     def _process_job(self, job_id: str) -> None:
         job = self._jobs.get(job_id)
-        if job is None or job.status in {JobStatus.COMPLETED, JobStatus.FAILED}:
+        if job is None or job.status in {
+            JobStatus.COMPLETED,
+            JobStatus.FAILED,
+            JobStatus.CANCELLED,
+        }:
             return
+        if self._is_cancelled(job_id):
+            return
+        fresh = self._jobs.get(job_id)
+        if fresh is None or fresh.status in {
+            JobStatus.COMPLETED,
+            JobStatus.FAILED,
+            JobStatus.CANCELLED,
+        }:
+            return
+        job = fresh
 
         initial_status = job.status
-        job = self._jobs.save(
+        running_status, running_error = self._respect_cancel(
+            job.id, JobStatus.RUNNING, None
+        )
+        job = self._save_respecting_cancel(
             DownloadJob(
                 id=job.id,
                 source_url=job.source_url,
                 adapter_id=job.adapter_id,
-                status=JobStatus.RUNNING,
+                status=running_status,
                 series_id=job.series_id,
                 season_id=job.season_id,
                 total_episodes=job.total_episodes,
                 completed_episodes=job.completed_episodes,
                 failed_episodes=job.failed_episodes,
-                error_message=None,
+                error_message=running_error,
             )
         )
+        if job.status == JobStatus.CANCELLED:
+            return
 
         try:
             source_url = SourceUrl.parse(job.source_url)
@@ -193,6 +252,11 @@ class DownloadWorker:
             self._fail_job(job, str(exc) or exc.__class__.__name__)
             return
 
+        if self._is_job_cancelled(job.id):
+            if job.status != JobStatus.CANCELLED:
+                self._finish_cancelled(job)
+            return
+
         if not episodes:
             self._fail_job(job, "Season discovery returned zero episodes")
             return
@@ -200,12 +264,16 @@ class DownloadWorker:
         processed_count = 0
         succeeded_in_run = 0
         last_failure_error: str | None = None
+        cancelled = False
         for episode in episodes:
             if episode.status not in {
                 EpisodeStatus.PENDING,
                 EpisodeStatus.DOWNLOADING,
             }:
                 continue
+            if self._is_job_cancelled(job.id):
+                cancelled = True
+                break
 
             processed_count += 1
             error = self._download_episode_with_retries(
@@ -215,12 +283,22 @@ class DownloadWorker:
                 season=season,
                 adapter=adapter,
             )
+            if error is _DOWNLOAD_CANCELLED:
+                cancelled = True
+                break
             if error is None:
                 succeeded_in_run += 1
             else:
                 last_failure_error = error
 
+            if self._is_job_cancelled(job.id):
+                cancelled = True
+                break
             job = self._save_job_progress(job, season.id, status=JobStatus.RUNNING)
+
+        if cancelled or self._is_job_cancelled(job.id):
+            self._finish_cancelled(job)
+            return
 
         final_episodes = self._library.list_episodes(season.id)
         completed_count = sum(
@@ -251,7 +329,10 @@ class DownloadWorker:
             final_status = JobStatus.FAILED
             final_error = last_failure_error or "All episodes failed"
 
-        self._jobs.save(
+        final_status, final_error = self._respect_cancel(
+            job.id, final_status, final_error
+        )
+        self._save_respecting_cancel(
             DownloadJob(
                 id=job.id,
                 source_url=job.source_url,
@@ -354,18 +435,21 @@ class DownloadWorker:
             1 for ep in episodes if ep.status == EpisodeStatus.COMPLETED
         )
         failed_count = sum(1 for ep in episodes if ep.status == EpisodeStatus.FAILED)
-        updated_job = self._jobs.save(
+        hierarchy_status, hierarchy_error = self._respect_cancel(
+            job.id, JobStatus.RUNNING, None
+        )
+        updated_job = self._save_respecting_cancel(
             DownloadJob(
                 id=job.id,
                 source_url=job.source_url,
                 adapter_id=adapter.adapter_id,
-                status=JobStatus.RUNNING,
+                status=hierarchy_status,
                 series_id=series.id,
                 season_id=season.id,
                 total_episodes=len(episodes),
                 completed_episodes=completed_count,
                 failed_episodes=failed_count,
-                error_message=None,
+                error_message=hierarchy_error,
             )
         )
         return series, season, episodes, updated_job
@@ -377,7 +461,7 @@ class DownloadWorker:
         series: Series,
         season: Season,
         adapter: SourceAdapter,
-    ) -> str | None:
+    ) -> str | None | _DownloadCancelledSentinel:
         self._set_download_progress(
             job_id, episode_number=episode.number, percent=0.0
         )
@@ -401,6 +485,11 @@ class DownloadWorker:
         )
         last_error = "Download failed"
         for attempt in range(1, self._max_attempts + 1):
+            if self._is_job_cancelled(job_id):
+                self._reset_episode_pending(episode)
+                return _DOWNLOAD_CANCELLED
+            abort_event = self._begin_abort_watch(job_id)
+            destination: Path | None = None
             try:
                 media = adapter.resolve_media(ep_ref)
                 destination = self._build_destination_path(
@@ -416,7 +505,10 @@ class DownloadWorker:
                     )
 
                 written_path = self._downloader.download(
-                    media, str(destination), on_progress=on_progress
+                    media,
+                    str(destination),
+                    on_progress=on_progress,
+                    should_abort=abort_event.is_set,
                 )
                 self._set_download_progress(
                     job_id, episode_number=episode.number, percent=100.0
@@ -434,10 +526,20 @@ class DownloadWorker:
                     )
                 )
                 return None
+            except DownloadCancelled:
+                _delete_destination_partials(destination)
+                self._reset_episode_pending(episode)
+                return _DOWNLOAD_CANCELLED
             except Exception as exc:
                 last_error = str(exc) or exc.__class__.__name__
                 if attempt < self._max_attempts:
                     self._sleep(round(self._backoff_base * attempt, 10))
+            finally:
+                self._end_abort_watch(job_id)
+
+        if self._is_job_cancelled(job_id):
+            self._reset_episode_pending(episode)
+            return _DOWNLOAD_CANCELLED
 
         self._library.upsert_episode(
             Episode(
@@ -478,7 +580,10 @@ class DownloadWorker:
             1 for ep in episodes if ep.status == EpisodeStatus.COMPLETED
         )
         failed_count = sum(1 for ep in episodes if ep.status == EpisodeStatus.FAILED)
-        return self._jobs.save(
+        status, error_message = self._respect_cancel(
+            job.id, status, job.error_message
+        )
+        return self._save_respecting_cancel(
             DownloadJob(
                 id=job.id,
                 source_url=job.source_url,
@@ -489,12 +594,15 @@ class DownloadWorker:
                 total_episodes=len(episodes),
                 completed_episodes=completed_count,
                 failed_episodes=failed_count,
-                error_message=job.error_message,
+                error_message=error_message,
             )
         )
 
     def _fail_job(self, job: DownloadJob, error_message: str) -> None:
-        self._jobs.save(
+        if self._is_job_cancelled(job.id):
+            self._finish_cancelled(job)
+            return
+        self._save_respecting_cancel(
             DownloadJob(
                 id=job.id,
                 source_url=job.source_url,
@@ -508,6 +616,123 @@ class DownloadWorker:
                 error_message=error_message,
             )
         )
+
+    def _save_respecting_cancel(self, job: DownloadJob) -> DownloadJob:
+        """Save, then finish as cancelled if a cancel landed during that save."""
+        saved = self._jobs.save(job)
+        if saved.status == JobStatus.CANCELLED or not self._is_job_cancelled(saved.id):
+            return saved
+        self._finish_cancelled(saved)
+        repaired = self._jobs.get(saved.id)
+        return repaired if repaired is not None else saved
+
+    def _is_job_cancelled(self, job_id: str) -> bool:
+        if self._is_cancelled(job_id):
+            return True
+        current = self._jobs.get(job_id)
+        return current is not None and current.status == JobStatus.CANCELLED
+
+    def _respect_cancel(
+        self,
+        job_id: str,
+        status: JobStatus,
+        error_message: str | None,
+    ) -> tuple[JobStatus, str | None]:
+        if status != JobStatus.CANCELLED and self._is_job_cancelled(job_id):
+            return JobStatus.CANCELLED, None
+        return status, error_message
+
+    def _begin_abort_watch(self, job_id: str) -> threading.Event:
+        abort_event = threading.Event()
+        with self._lock:
+            self._abort_events[job_id] = abort_event
+            if job_id in self._cancelled_ids:
+                abort_event.set()
+        return abort_event
+
+    def _end_abort_watch(self, job_id: str) -> None:
+        with self._lock:
+            self._abort_events.pop(job_id, None)
+
+    def _reset_episode_pending(self, episode: Episode) -> None:
+        self._library.upsert_episode(
+            Episode(
+                id=episode.id,
+                season_id=episode.season_id,
+                number=episode.number,
+                title=episode.title,
+                status=EpisodeStatus.PENDING,
+                source_url=episode.source_url,
+                file_path=None,
+                error_message=None,
+            )
+        )
+
+    def _finish_cancelled(self, job: DownloadJob) -> None:
+        if job.season_id is not None:
+            self._save_job_progress(
+                DownloadJob(
+                    id=job.id,
+                    source_url=job.source_url,
+                    adapter_id=job.adapter_id,
+                    status=JobStatus.CANCELLED,
+                    series_id=job.series_id,
+                    season_id=job.season_id,
+                    error_message=None,
+                ),
+                job.season_id,
+                status=JobStatus.CANCELLED,
+            )
+            return
+        self._jobs.save(
+            DownloadJob(
+                id=job.id,
+                source_url=job.source_url,
+                adapter_id=job.adapter_id,
+                status=JobStatus.CANCELLED,
+                series_id=job.series_id,
+                season_id=job.season_id,
+                total_episodes=job.total_episodes,
+                completed_episodes=job.completed_episodes,
+                failed_episodes=job.failed_episodes,
+                error_message=None,
+            )
+        )
+
+
+def _delete_destination_partials(destination: Path | None) -> None:
+    if destination is None:
+        return
+    candidates = [
+        destination.with_name(f".{destination.name}.part"),
+        Path(str(destination) + ".part"),
+    ]
+    parent = destination.parent
+    prefix = destination.with_suffix("").name
+    try:
+        if parent.is_dir():
+            for leftover in parent.iterdir():
+                if leftover.name == destination.name:
+                    continue
+                if not leftover.name.startswith(prefix):
+                    continue
+                rest = leftover.name[len(prefix) :]
+                if not rest.startswith("."):
+                    continue
+                suffixes = [suffix.lower() for suffix in leftover.suffixes]
+                if (
+                    ".part" in suffixes
+                    or ".ytdl" in suffixes
+                    or leftover.name.endswith(".part")
+                ):
+                    candidates.append(leftover)
+    except OSError:
+        pass
+    for path in candidates:
+        try:
+            path.unlink(missing_ok=True)
+        except OSError:
+            continue
 
 
 def _extract_extension(media: MediaLocator) -> str:

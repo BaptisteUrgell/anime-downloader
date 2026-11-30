@@ -72,7 +72,7 @@ def test_default_downloader_forwards_progress_to_http(tmp_path: Path) -> None:
     seen: list[float] = []
 
     class RecordingHttp:
-        def download(self, media, destination, *, on_progress=None):
+        def download(self, media, destination, *, on_progress=None, should_abort=None):
             if on_progress is not None:
                 on_progress(12.0)
                 on_progress(100.0)

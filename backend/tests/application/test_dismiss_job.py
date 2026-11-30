@@ -46,6 +46,17 @@ def _job(**kwargs) -> DownloadJob:
     return DownloadJob(**base)
 
 
+def test_dismiss_cancelled_job(tmp_path: Path) -> None:
+    jobs = _repo(tmp_path)
+    jobs.save(_job(status=JobStatus.CANCELLED, completed_episodes=1))
+    clock = FixedClock()
+
+    out = dismiss_job("job-1", jobs, clock)
+
+    assert out.dismissed_at == clock.value
+    assert list_jobs(jobs) == []
+
+
 def test_dismiss_job_sets_dismissed_at(tmp_path: Path) -> None:
     jobs = _repo(tmp_path)
     jobs.save(_job())

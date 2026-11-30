@@ -12,6 +12,7 @@ function isActiveJobStatus(status: JobStatus): boolean {
       return true;
     case 'completed':
     case 'failed':
+    case 'cancelled':
       return false;
     default: {
       const exhaustiveCheck: never = status;

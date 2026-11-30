@@ -1,10 +1,11 @@
 import { useState, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CircleAlert, X } from 'lucide-react';
+import { CircleAlert, Square, X } from 'lucide-react';
 
 import { formatApiError } from '@/api/errors';
 import {
   dismissCompletedJobsMutation,
+  cancelJobMutation,
   dismissJobMutation,
   listJobsOptions,
   listJobsQueryKey,
@@ -30,6 +31,24 @@ function getHttpStatusFromApiError(error: unknown): number | undefined {
     }
   }
   return undefined;
+}
+
+function formatCancelJobError(error: unknown): string {
+  const status = getHttpStatusFromApiError(error);
+  if (status === 409) {
+    return 'Impossible d’annuler une tâche terminée.';
+  }
+  if (status === 404) {
+    return 'Tâche introuvable.';
+  }
+  const detail = formatApiError(error, '');
+  if (/cannot cancel/i.test(detail)) {
+    return 'Impossible d’annuler une tâche terminée.';
+  }
+  if (/job not found/i.test(detail)) {
+    return 'Tâche introuvable.';
+  }
+  return formatApiError(error, 'Impossible d’annuler la tâche.');
 }
 
 function formatDismissJobError(error: unknown): string {
@@ -62,6 +81,8 @@ function jobStatusBadge(job: JobResponse): { kind: StatusBadgeKind; label?: stri
       const isPartial = job.completed_episodes > 0 && job.failed_episodes > 0;
       return { kind: 'failed', label: isPartial ? 'Échec partiel' : 'Échec' };
     }
+    case 'cancelled':
+      return { kind: 'failed', label: 'Annulé' };
     default: {
       const exhaustiveCheck: never = job.status;
       return exhaustiveCheck;
@@ -73,9 +94,26 @@ function canDismissJob(status: JobStatus): boolean {
   switch (status) {
     case 'completed':
     case 'failed':
+    case 'cancelled':
       return true;
     case 'pending':
     case 'running':
+      return false;
+    default: {
+      const exhaustiveCheck: never = status;
+      return exhaustiveCheck;
+    }
+  }
+}
+
+function canCancelJob(status: JobStatus): boolean {
+  switch (status) {
+    case 'pending':
+    case 'running':
+      return true;
+    case 'completed':
+    case 'failed':
+    case 'cancelled':
       return false;
     default: {
       const exhaustiveCheck: never = status;
@@ -133,6 +171,20 @@ export function JobsPanel() {
     },
   });
 
+  const cancelMutation = useMutation({
+    ...cancelJobMutation(),
+    onSuccess: async () => {
+      setDismissError(null);
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: listJobsQueryKey() }),
+        queryClient.invalidateQueries({ queryKey: listLibraryQueryKey() }),
+      ]);
+    },
+    onError: (error) => {
+      setDismissError(formatCancelJobError(error));
+    },
+  });
+
   const dismissMutation = useMutation({
     ...dismissJobMutation(),
     onSuccess: async () => {
@@ -171,7 +223,10 @@ export function JobsPanel() {
 
   const jobs: JobResponse[] = jobsQuery.data ?? [];
   const hasCompleted = jobs.some((job) => job.status === 'completed');
-  const dismissBusy = dismissMutation.isPending || dismissCompletedMutation.isPending;
+  const dismissBusy =
+    dismissMutation.isPending ||
+    dismissCompletedMutation.isPending ||
+    cancelMutation.isPending;
 
   return (
     <section className="rounded-[7px] border border-border bg-card">
@@ -241,6 +296,7 @@ export function JobsPanel() {
                 job.status !== 'pending' &&
                 job.status !== 'running';
               const showDismiss = canDismissJob(job.status);
+              const showCancel = canCancelJob(job.status);
 
               return (
                 <li
@@ -343,21 +399,38 @@ export function JobsPanel() {
                       </p>
                     </div>
 
-                    {showDismiss ? (
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon-xs"
-                        className="shrink-0 text-ad-muted hover:text-foreground"
-                        disabled={dismissBusy}
-                        aria-label="Fermer la tâche"
-                        onClick={() =>
-                          dismissMutation.mutate({ path: { id: job.id } })
-                        }
-                      >
-                        <X className="size-3.5" />
-                      </Button>
-                    ) : null}
+                    <div className="flex shrink-0 flex-col items-end gap-1">
+                      {showCancel ? (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="xs"
+                          className="text-ad-muted hover:text-foreground"
+                          disabled={dismissBusy}
+                          onClick={() =>
+                            cancelMutation.mutate({ path: { id: job.id } })
+                          }
+                        >
+                          <Square className="size-3" aria-hidden />
+                          Arrêter
+                        </Button>
+                      ) : null}
+                      {showDismiss ? (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon-xs"
+                          className="text-ad-muted hover:text-foreground"
+                          disabled={dismissBusy}
+                          aria-label="Fermer la tâche"
+                          onClick={() =>
+                            dismissMutation.mutate({ path: { id: job.id } })
+                          }
+                        >
+                          <X className="size-3.5" />
+                        </Button>
+                      ) : null}
+                    </div>
                   </div>
                 </li>
               );
