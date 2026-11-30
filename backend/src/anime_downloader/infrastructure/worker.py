@@ -68,6 +68,8 @@ class DownloadWorker:
         self._idle_event.set()
         self._stop_event = threading.Event()
         self._thread: threading.Thread | None = None
+        self._cancelled_ids: set[str] = set()
+        self._abort_events: dict[str, threading.Event] = {}
 
     def get_download_progress(self, job_id: str) -> JobDownloadProgress | None:
         with self._lock:
@@ -137,6 +139,17 @@ class DownloadWorker:
     def wait_idle(self, timeout: float = 5.0) -> bool:
         return self._idle_event.wait(timeout=timeout)
 
+    def request_cancel(self, job_id: str) -> None:
+        with self._lock:
+            self._cancelled_ids.add(job_id)
+            event = self._abort_events.get(job_id)
+        if event is not None:
+            event.set()
+
+    def _is_cancelled(self, job_id: str) -> bool:
+        with self._lock:
+            return job_id in self._cancelled_ids
+
     def stop(self, timeout: float = 5.0) -> None:
         with self._lock:
             thread = self._thread
@@ -164,7 +177,11 @@ class DownloadWorker:
 
     def _process_job(self, job_id: str) -> None:
         job = self._jobs.get(job_id)
-        if job is None or job.status in {JobStatus.COMPLETED, JobStatus.FAILED}:
+        if job is None or job.status in {
+            JobStatus.COMPLETED,
+            JobStatus.FAILED,
+            JobStatus.CANCELLED,
+        }:
             return
 
         initial_status = job.status

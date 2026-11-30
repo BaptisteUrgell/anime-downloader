@@ -68,6 +68,10 @@ class JobRepository(Protocol):
     def list_resumable(self) -> list[DownloadJob]: ...
 
 
+class JobCanceller(Protocol):
+    def request_cancel(self, job_id: str) -> None: ...
+
+
 class Clock(Protocol):
     def now_iso(self) -> str: ...
 
