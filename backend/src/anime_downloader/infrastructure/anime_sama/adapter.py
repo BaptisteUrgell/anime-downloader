@@ -5,6 +5,7 @@ from urllib.parse import urlparse
 
 from anime_downloader.domain.model import EpisodeRef, MediaLocator, SeasonDiscovery, SourceUrl
 from anime_downloader.infrastructure.anime_sama.provider import AnimeSamaProvider
+from anime_downloader.infrastructure.library_paths import KAI_SEASON_NUMBER
 
 _SAISON_RE = re.compile(r"^saison(\d+)$", re.IGNORECASE)
 
@@ -66,11 +67,13 @@ def _parse_slug_and_season(season_url: str) -> tuple[str, int]:
         raise ValueError(f"Not an anime-sama season URL: {season_url!r}")
 
     slug = parts[1]
-    season_match = _SAISON_RE.match(parts[2])
-    if season_match is None:
-        raise ValueError(f"Cannot parse season number from URL: {season_url!r}")
-
-    return slug, int(season_match.group(1))
+    segment = parts[2]
+    season_match = _SAISON_RE.match(segment)
+    if season_match is not None:
+        return slug, int(season_match.group(1))
+    if segment.lower() == "kai":
+        return slug, KAI_SEASON_NUMBER
+    raise ValueError(f"Cannot parse season number from URL: {season_url!r}")
 
 
 def _oeuvre_url(season_url: str, slug: str) -> str:
