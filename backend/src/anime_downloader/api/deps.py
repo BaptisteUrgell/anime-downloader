@@ -10,10 +10,12 @@ from sqlalchemy import Engine
 
 from anime_downloader.domain.model import MediaLocator
 from anime_downloader.domain.ports import (
+    AbortCheck,
     AdapterRegistry as AdapterRegistryPort,
     Clock,
     IdGenerator,
     JobRepository,
+    LibraryDisk,
     LibraryRepository,
     MediaDownloader,
     ProgressCallback,
@@ -33,6 +35,7 @@ from anime_downloader.infrastructure.persistence.job_repository import (
 from anime_downloader.infrastructure.persistence.library_repository import (
     SqlAlchemyLibraryRepository,
 )
+from anime_downloader.infrastructure.library_disk import FsLibraryDisk
 from anime_downloader.infrastructure.worker import DownloadWorker
 from anime_downloader.infrastructure.yt_dlp_downloader import YtDlpMediaDownloader
 
@@ -68,12 +71,21 @@ class DefaultMediaDownloader:
         destination: str,
         *,
         on_progress: ProgressCallback | None = None,
+        should_abort: AbortCheck | None = None,
     ) -> str:
         if _is_hls_or_dash_url(media.url):
             return self._ytdlp.download(
-                media, destination, on_progress=on_progress
+                media,
+                destination,
+                on_progress=on_progress,
+                should_abort=should_abort,
             )
-        return self._http.download(media, destination, on_progress=on_progress)
+        return self._http.download(
+            media,
+            destination,
+            on_progress=on_progress,
+            should_abort=should_abort,
+        )
 
 
 @dataclass
@@ -83,6 +95,7 @@ class AppContainer:
     engine: Engine
     jobs: JobRepository
     library: LibraryRepository
+    library_disk: LibraryDisk
     registry: AdapterRegistryPort
     ids: IdGenerator
     downloader: MediaDownloader
@@ -127,6 +140,7 @@ def build_container(
         engine=engine,
         jobs=jobs,
         library=library,
+        library_disk=FsLibraryDisk(library_root),
         registry=resolved_registry,
         ids=ids,
         downloader=resolved_downloader,
@@ -171,6 +185,18 @@ def get_worker(
     container: Annotated[AppContainer, Depends(get_container)],
 ) -> DownloadWorker:
     return container.worker
+
+
+def get_library_root(
+    container: Annotated[AppContainer, Depends(get_container)],
+) -> Path:
+    return container.library_root
+
+
+def get_library_disk(
+    container: Annotated[AppContainer, Depends(get_container)],
+) -> LibraryDisk:
+    return container.library_disk
 
 
 def get_clock(

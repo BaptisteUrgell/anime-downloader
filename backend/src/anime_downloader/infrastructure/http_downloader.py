@@ -3,8 +3,9 @@ from __future__ import annotations
 from pathlib import Path
 from urllib.request import Request, urlopen
 
+from anime_downloader.domain.errors import DownloadCancelled
 from anime_downloader.domain.model import MediaLocator
-from anime_downloader.domain.ports import ProgressCallback
+from anime_downloader.domain.ports import AbortCheck, ProgressCallback
 
 
 class HttpMediaDownloader:
@@ -18,6 +19,7 @@ class HttpMediaDownloader:
         destination: str,
         *,
         on_progress: ProgressCallback | None = None,
+        should_abort: AbortCheck | None = None,
     ) -> str:
         dest_path = Path(destination).expanduser().resolve()
         dest_path.parent.mkdir(parents=True, exist_ok=True)
@@ -36,6 +38,9 @@ class HttpMediaDownloader:
                 if on_progress is not None:
                     on_progress(0.0)
                 while chunk := response.read(self._chunk_size):
+                    if should_abort and should_abort():
+                        temp_path.unlink(missing_ok=True)
+                        raise DownloadCancelled()
                     out_file.write(chunk)
                     downloaded += len(chunk)
                     if on_progress is not None and total > 0:
@@ -59,8 +64,11 @@ class FakeMediaDownloader:
         destination: str,
         *,
         on_progress: ProgressCallback | None = None,
+        should_abort: AbortCheck | None = None,
     ) -> str:
         _ = media
+        if should_abort and should_abort():
+            raise DownloadCancelled()
         dest_path = Path(destination).expanduser().resolve()
         dest_path.parent.mkdir(parents=True, exist_ok=True)
         if on_progress is not None:

@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 import ast
+import threading
 from pathlib import Path
 
 import pytest
 
 from anime_downloader.application.retry_failed import retry_failed
 from anime_downloader.application.start_season_download import start_season_download
+from anime_downloader.domain.errors import DownloadCancelled
 from anime_downloader.domain.model import (
     DownloadJob,
     Episode,
@@ -112,6 +114,57 @@ class _HellsParadiseAdapter:
     def next_episode(self, episode: EpisodeRef) -> EpisodeRef | None:
         _ = episode
         return None
+
+
+class _CancelDuringStatusSave:
+    """Requests cancel inside save() once the worker writes one of ``statuses``.
+
+    The hook runs after the worker's pre-save ``_respect_cancel`` check and
+    before the row is updated, which is the race that used to stick a terminal
+    status on the job.
+    """
+
+    def __init__(
+        self,
+        inner: SqlAlchemyJobRepository,
+        statuses: frozenset[JobStatus],
+    ) -> None:
+        self._inner = inner
+        self._statuses = statuses
+        self.worker: DownloadWorker | None = None
+        self.triggered = False
+
+    def save(self, job: DownloadJob) -> DownloadJob:
+        if (
+            not self.triggered
+            and job.status in self._statuses
+            and self.worker is not None
+        ):
+            self.triggered = True
+            self.worker.request_cancel(job.id)
+        return self._inner.save(job)
+
+    def get(self, job_id: str) -> DownloadJob | None:
+        return self._inner.get(job_id)
+
+    def list_jobs(self) -> list[DownloadJob]:
+        return self._inner.list_jobs()
+
+    def list_resumable(self) -> list[DownloadJob]:
+        return self._inner.list_resumable()
+
+
+class _ListSeriesSpy:
+    def __init__(self, inner: SqlAlchemyLibraryRepository) -> None:
+        self._inner = inner
+        self.list_series_calls = 0
+
+    def list_series(self) -> list[Series]:
+        self.list_series_calls += 1
+        return self._inner.list_series()
+
+    def __getattr__(self, name: str):
+        return getattr(self._inner, name)
 
 
 class _BrokenDiscoveryAdapter:
@@ -331,7 +384,7 @@ def test_worker_transitions_through_running_and_downloading(
     season_id = job.season_id
 
     class ObservingDownloader:
-        def download(self, media: MediaLocator, destination: str, *, on_progress=None) -> str:
+        def download(self, media: MediaLocator, destination: str, *, on_progress=None, should_abort=None) -> str:
             current_job = jobs.get(job.id)
             assert current_job is not None
             eps = library.list_episodes(season_id)
@@ -386,7 +439,7 @@ def test_worker_retries_transient_failure_with_injectable_sleep_backoff(env) -> 
     )
 
     class FlakyDownloader:
-        def download(self, media: MediaLocator, destination: str, *, on_progress=None) -> str:
+        def download(self, media: MediaLocator, destination: str, *, on_progress=None, should_abort=None) -> str:
             count = attempts_by_url.get(media.url, 0) + 1
             attempts_by_url[media.url] = count
             if media.url.endswith("/1.mp4") and count < 3:
@@ -439,7 +492,7 @@ def test_worker_marks_episode_failed_after_max_attempts_and_completes_partial_jo
     )
 
     class Ep2AlwaysFailsDownloader:
-        def download(self, media: MediaLocator, destination: str, *, on_progress=None) -> str:
+        def download(self, media: MediaLocator, destination: str, *, on_progress=None, should_abort=None) -> str:
             nonlocal ep2_attempts
             if media.url.endswith("/2.mp4"):
                 ep2_attempts += 1
@@ -504,7 +557,7 @@ def test_worker_marks_job_failed_when_all_episodes_fail_or_discovery_dies(env) -
     )
 
     class AlwaysFailsDownloader:
-        def download(self, media: MediaLocator, destination: str, *, on_progress=None) -> str:
+        def download(self, media: MediaLocator, destination: str, *, on_progress=None, should_abort=None) -> str:
             _ = media, destination
             raise OSError("disk unreachable")
 
@@ -612,7 +665,7 @@ def test_worker_resume_incomplete_resumes_interrupted_jobs_and_skips_completed(
     )
 
     class RecordingDownloader:
-        def download(self, media: MediaLocator, destination: str, *, on_progress=None) -> str:
+        def download(self, media: MediaLocator, destination: str, *, on_progress=None, should_abort=None) -> str:
             downloaded_urls.append(media.url)
             return FakeMediaDownloader(payload=b"fresh-bytes").download(
                 media, destination
@@ -666,7 +719,7 @@ def test_worker_integrates_with_retry_failed_use_case(env) -> None:
     assert initial_job.season_id is not None
 
     class ToggleDownloader:
-        def download(self, media: MediaLocator, destination: str, *, on_progress=None) -> str:
+        def download(self, media: MediaLocator, destination: str, *, on_progress=None, should_abort=None) -> str:
             if fail_ep2 and media.url.endswith("/2.mp4"):
                 raise ConnectionError("temporary outage")
             return FakeMediaDownloader().download(media, destination)
@@ -725,7 +778,7 @@ def test_worker_marks_retry_job_failed_when_zero_retried_episodes_succeed(
     assert initial_job.season_id is not None
 
     class Ep2BrokenDownloader:
-        def download(self, media: MediaLocator, destination: str, *, on_progress=None) -> str:
+        def download(self, media: MediaLocator, destination: str, *, on_progress=None, should_abort=None) -> str:
             if media.url.endswith("/2.mp4"):
                 raise ConnectionError("still down")
             return FakeMediaDownloader().download(media, destination)
@@ -792,7 +845,7 @@ def test_worker_skips_already_completed_episodes(env) -> None:
     download_calls: list[str] = []
 
     class RecordingDownloader:
-        def download(self, media: MediaLocator, destination: str, *, on_progress=None) -> str:
+        def download(self, media: MediaLocator, destination: str, *, on_progress=None, should_abort=None) -> str:
             download_calls.append(media.url)
             raise AssertionError("should not download completed episodes")
 
@@ -885,6 +938,342 @@ def test_worker_writes_kai_season_path(env) -> None:
     assert any(s.number == KAI_SEASON_NUMBER for s in seasons)
     episodes = library.list_episodes(job.season_id)
     assert episodes[0].file_path == str(expected.resolve())
+
+
+def test_worker_cancel_stops_further_episodes_and_keeps_completed(env) -> None:
+    jobs, library, library_root = env
+    registry = AdapterRegistry([FakeSeasonAdapter(episode_count=3)])
+    ids = UuidIdGenerator()
+    started_ep2 = threading.Event()
+    release_ep2 = threading.Event()
+
+    class GatedDownloader:
+        def download(self, media, destination, *, on_progress=None, should_abort=None):
+            # episode number inferred from destination filename ...E02...
+            if "E02" in Path(destination).name:
+                started_ep2.set()
+                release_ep2.wait(timeout=5.0)
+                if should_abort and should_abort():
+                    raise DownloadCancelled()
+            return FakeMediaDownloader(payload=b"ok").download(
+                media, destination, on_progress=on_progress, should_abort=should_abort
+            )
+
+    job = start_season_download(
+        url="https://fake.local/season/fake-show/1",
+        registry=registry,
+        jobs=jobs,
+        library=library,
+        ids=ids,
+    )
+    worker = DownloadWorker(
+        jobs=jobs,
+        library=library,
+        registry=registry,
+        downloader=GatedDownloader(),
+        library_root=library_root,
+        sleep=lambda _: None,
+    )
+    worker.start_background()
+    try:
+        worker.enqueue(job.id)
+        assert started_ep2.wait(timeout=5.0)
+        worker.request_cancel(job.id)
+        # also persist cancelled as cancel_job would
+        stored = jobs.get(job.id)
+        assert stored is not None
+        stored.status = JobStatus.CANCELLED
+        jobs.save(stored)
+        release_ep2.set()
+        assert worker.wait_idle(timeout=5.0)
+    finally:
+        worker.stop()
+
+    saved = jobs.get(job.id)
+    assert saved is not None
+    assert saved.status == JobStatus.CANCELLED
+    assert job.season_id is not None
+    episodes = {ep.number: ep for ep in library.list_episodes(job.season_id)}
+    assert episodes[1].status == EpisodeStatus.COMPLETED
+    assert episodes[1].file_path is not None
+    assert Path(episodes[1].file_path).is_file()
+    assert episodes[2].status == EpisodeStatus.PENDING
+    assert episodes[2].file_path is None
+    assert episodes[3].status == EpisodeStatus.PENDING
+
+
+def test_worker_cancel_aborts_first_episode_leaves_pending(env) -> None:
+    jobs, library, library_root = env
+    registry = AdapterRegistry([FakeSeasonAdapter(episode_count=1)])
+    ids = UuidIdGenerator()
+    entered = threading.Event()
+    release = threading.Event()
+
+    class SlowAbortDownloader:
+        def download(self, media, destination, *, on_progress=None, should_abort=None):
+            Path(destination).parent.mkdir(parents=True, exist_ok=True)
+            part = Path(destination).with_suffix(Path(destination).suffix + ".part")
+            part.write_bytes(b"partial")
+            entered.set()
+            release.wait(timeout=5.0)
+            if should_abort and should_abort():
+                part.unlink(missing_ok=True)
+                raise DownloadCancelled()
+            return FakeMediaDownloader().download(
+                media, destination, on_progress=on_progress, should_abort=should_abort
+            )
+
+    job = start_season_download(
+        url="https://fake.local/season/fake-show/1",
+        registry=registry,
+        jobs=jobs,
+        library=library,
+        ids=ids,
+    )
+    worker = DownloadWorker(
+        jobs=jobs,
+        library=library,
+        registry=registry,
+        downloader=SlowAbortDownloader(),
+        library_root=library_root,
+        sleep=lambda _: None,
+    )
+    worker.start_background()
+    try:
+        worker.enqueue(job.id)
+        assert entered.wait(timeout=5.0)
+        stored = jobs.get(job.id)
+        assert stored is not None
+        stored.status = JobStatus.CANCELLED
+        jobs.save(stored)
+        worker.request_cancel(job.id)
+        release.set()
+        assert worker.wait_idle(timeout=5.0)
+    finally:
+        worker.stop()
+
+    assert jobs.get(job.id).status == JobStatus.CANCELLED
+    ep = library.list_episodes(job.season_id)[0]
+    assert ep.status == EpisodeStatus.PENDING
+    assert ep.file_path is None
+
+
+def test_worker_repairs_cancel_that_lands_during_final_save(env) -> None:
+    jobs, library, library_root = env
+    registry = AdapterRegistry([FakeSeasonAdapter(episode_count=1)])
+    ids = UuidIdGenerator()
+    job = start_season_download(
+        url="https://fake.local/season/fake-show/1",
+        registry=registry,
+        jobs=jobs,
+        library=library,
+        ids=ids,
+    )
+    gateway = _CancelDuringStatusSave(jobs, frozenset({JobStatus.COMPLETED}))
+    worker = DownloadWorker(
+        jobs=gateway,
+        library=library,
+        registry=registry,
+        downloader=FakeMediaDownloader(payload=b"ok"),
+        library_root=library_root,
+        sleep=lambda _: None,
+    )
+    gateway.worker = worker
+    worker.start_background()
+    try:
+        worker.enqueue(job.id)
+        assert worker.wait_idle(timeout=5.0)
+    finally:
+        worker.stop()
+
+    assert gateway.triggered
+    saved = jobs.get(job.id)
+    assert saved is not None
+    assert saved.status == JobStatus.CANCELLED
+    assert saved.error_message is None
+    assert job.season_id is not None
+    episode = library.list_episodes(job.season_id)[0]
+    assert episode.status == EpisodeStatus.COMPLETED
+    assert episode.file_path is not None
+
+
+def test_worker_repairs_cancel_that_lands_during_fail_job_save(env) -> None:
+    jobs, library, library_root = env
+    registry = AdapterRegistry([_BrokenDiscoveryAdapter()])
+    ids = UuidIdGenerator()
+    job = jobs.save(
+        DownloadJob(
+            id=ids.new_id(),
+            source_url="https://broken.local/season/anything/1",
+            adapter_id="broken",
+            status=JobStatus.PENDING,
+        )
+    )
+    gateway = _CancelDuringStatusSave(jobs, frozenset({JobStatus.FAILED}))
+    worker = DownloadWorker(
+        jobs=gateway,
+        library=library,
+        registry=registry,
+        downloader=FakeMediaDownloader(),
+        library_root=library_root,
+        sleep=lambda _: None,
+    )
+    gateway.worker = worker
+    worker.start_background()
+    try:
+        worker.enqueue(job.id)
+        assert worker.wait_idle(timeout=5.0)
+    finally:
+        worker.stop()
+
+    assert gateway.triggered
+    saved = jobs.get(job.id)
+    assert saved is not None
+    assert saved.status == JobStatus.CANCELLED
+    assert saved.error_message is None
+
+
+def test_worker_repairs_cancel_during_initial_running_save_before_continuing(
+    env,
+) -> None:
+    jobs, library, library_root = env
+    registry = AdapterRegistry([FakeSeasonAdapter(episode_count=1)])
+    ids = UuidIdGenerator()
+    job = start_season_download(
+        url="https://fake.local/season/fake-show/1",
+        registry=registry,
+        jobs=jobs,
+        library=library,
+        ids=ids,
+    )
+    library_spy = _ListSeriesSpy(library)
+    gateway = _CancelDuringStatusSave(jobs, frozenset({JobStatus.RUNNING}))
+    worker = DownloadWorker(
+        jobs=gateway,
+        library=library_spy,
+        registry=registry,
+        downloader=FakeMediaDownloader(payload=b"ok"),
+        library_root=library_root,
+        sleep=lambda _: None,
+    )
+    gateway.worker = worker
+    worker.start_background()
+    try:
+        worker.enqueue(job.id)
+        assert worker.wait_idle(timeout=5.0)
+    finally:
+        worker.stop()
+
+    assert gateway.triggered
+    assert library_spy.list_series_calls == 0
+    saved = jobs.get(job.id)
+    assert saved is not None
+    assert saved.status == JobStatus.CANCELLED
+
+
+def test_worker_cancel_on_final_attempt_resets_episode_to_pending(env) -> None:
+    jobs, library, library_root = env
+    registry = AdapterRegistry([FakeSeasonAdapter(episode_count=1)])
+    ids = UuidIdGenerator()
+    job = start_season_download(
+        url="https://fake.local/season/fake-show/1",
+        registry=registry,
+        jobs=jobs,
+        library=library,
+        ids=ids,
+    )
+    holder: list[DownloadWorker] = []
+
+    class _CancelThenFail:
+        def download(
+            self,
+            media: MediaLocator,
+            destination: str,
+            *,
+            on_progress=None,
+            should_abort=None,
+        ) -> str:
+            _ = media, destination, on_progress, should_abort
+            holder[0].request_cancel(job.id)
+            raise OSError("disk unreachable")
+
+    worker = DownloadWorker(
+        jobs=jobs,
+        library=library,
+        registry=registry,
+        downloader=_CancelThenFail(),
+        library_root=library_root,
+        sleep=lambda _: None,
+        max_attempts=1,
+    )
+    holder.append(worker)
+    worker.start_background()
+    try:
+        worker.enqueue(job.id)
+        assert worker.wait_idle(timeout=5.0)
+    finally:
+        worker.stop()
+
+    saved = jobs.get(job.id)
+    assert saved is not None
+    assert saved.status == JobStatus.CANCELLED
+    assert job.season_id is not None
+    episode = library.list_episodes(job.season_id)[0]
+    assert episode.status == EpisodeStatus.PENDING
+    assert episode.file_path is None
+    assert episode.error_message is None
+
+
+def test_wait_cancelled_false_while_active_then_clears_bookkeeping(env) -> None:
+    jobs, library, library_root = env
+    registry = AdapterRegistry([FakeSeasonAdapter(episode_count=1)])
+    ids = UuidIdGenerator()
+    entered = threading.Event()
+    release = threading.Event()
+
+    class _Hold:
+        def download(self, media, destination, *, on_progress=None, should_abort=None):
+            entered.set()
+            assert release.wait(timeout=5)
+            if should_abort and should_abort():
+                raise DownloadCancelled()
+            return FakeMediaDownloader(payload=b"ok").download(
+                media,
+                destination,
+                on_progress=on_progress,
+                should_abort=should_abort,
+            )
+
+    job = start_season_download(
+        url="https://fake.local/season/fake-show/1",
+        registry=registry,
+        jobs=jobs,
+        library=library,
+        ids=ids,
+    )
+    worker = DownloadWorker(
+        jobs=jobs,
+        library=library,
+        registry=registry,
+        downloader=_Hold(),
+        library_root=library_root,
+        sleep=lambda _: None,
+    )
+    worker.start_background()
+    try:
+        worker.enqueue(job.id)
+        assert entered.wait(timeout=5)
+        assert worker.wait_cancelled(job.id, timeout=0.05) is False
+        worker.request_cancel(job.id)
+        release.set()
+        assert worker.wait_cancelled(job.id, timeout=5) is True
+        with worker._lock:
+            assert job.id not in worker._queued_or_active
+            assert job.id not in worker._cancelled_ids
+            assert job.id not in worker._abort_events
+        assert worker._thread is not None and worker._thread.is_alive()
+    finally:
+        worker.stop()
 
 
 def test_worker_module_has_top_level_imports_only() -> None:

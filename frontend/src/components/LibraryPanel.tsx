@@ -1,10 +1,19 @@
-import { useEffect, useRef, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
-import { ChevronDown } from 'lucide-react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { ChevronDown, CircleAlert, Trash2 } from 'lucide-react';
 
-import { listLibraryOptions } from '@/api/client/@tanstack/react-query.gen';
+import { formatApiError } from '@/api/errors';
+import {
+  deleteEpisodeMutation,
+  deleteSeasonMutation,
+  deleteSeriesMutation,
+  listLibraryOptions,
+  listLibraryQueryKey,
+  listJobsQueryKey,
+} from '@/api/client/@tanstack/react-query.gen';
 import type { EpisodeStatus, LibrarySeriesResponse } from '@/api/client';
 import { StatusBadge, type StatusBadgeKind } from '@/components/StatusBadge';
+import { Button } from '@/components/ui/button';
 import { formatSeasonLabel } from '@/lib/seasonLabel';
 import { cn } from 'cn';
 
@@ -82,7 +91,20 @@ function seriesEpisodeCount(series: LibrarySeriesResponse): number {
   return series.seasons.reduce((sum, season) => sum + season.episodes.length, 0);
 }
 
+function ErrorStrip({ children }: { children: ReactNode }) {
+  return (
+    <div
+      role="alert"
+      className="flex items-start gap-2.5 rounded-md bg-ad-err-bg px-3.5 py-3 text-sm leading-snug text-ad-err-fg"
+    >
+      <CircleAlert className="mt-0.5 size-4 shrink-0 text-ad-err-fg" aria-hidden />
+      <span className="min-w-0 flex-1">{children}</span>
+    </div>
+  );
+}
+
 export function LibraryPanel() {
+  const queryClient = useQueryClient();
   const libraryQuery = useQuery({
     ...listLibraryOptions(),
     refetchInterval: 4000,
@@ -90,6 +112,8 @@ export function LibraryPanel() {
 
   const seriesList: LibrarySeriesResponse[] = libraryQuery.data ?? [];
   const [openIds, setOpenIds] = useState<Record<string, boolean>>({});
+  const [openSeasonIds, setOpenSeasonIds] = useState<Record<string, boolean>>({});
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const didInitOpen = useRef(false);
 
   useEffect(() => {
@@ -97,13 +121,79 @@ export function LibraryPanel() {
       return;
     }
     didInitOpen.current = true;
-    setOpenIds({ [seriesList[0].id]: true });
+    const firstSeries = seriesList[0];
+    setOpenIds({ [firstSeries.id]: true });
+    if (firstSeries.seasons.length > 0) {
+      setOpenSeasonIds({ [firstSeries.seasons[0].id]: true });
+    }
   }, [seriesList]);
+
+  const invalidateLibraryAndJobs = async () => {
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: listLibraryQueryKey() }),
+      queryClient.invalidateQueries({ queryKey: listJobsQueryKey() }),
+    ]);
+  };
+
+  const deleteSeriesMut = useMutation({
+    ...deleteSeriesMutation(),
+    onSuccess: async () => {
+      setDeleteError(null);
+      await invalidateLibraryAndJobs();
+    },
+    onError: (error) => {
+      setDeleteError(formatApiError(error, 'Impossible de supprimer la série.'));
+    },
+  });
+
+  const deleteSeasonMut = useMutation({
+    ...deleteSeasonMutation(),
+    onSuccess: async () => {
+      setDeleteError(null);
+      await invalidateLibraryAndJobs();
+    },
+    onError: (error) => {
+      setDeleteError(formatApiError(error, 'Impossible de supprimer la saison.'));
+    },
+  });
+
+  const deleteEpisodeMut = useMutation({
+    ...deleteEpisodeMutation(),
+    onSuccess: async () => {
+      setDeleteError(null);
+      await invalidateLibraryAndJobs();
+    },
+    onError: (error) => {
+      setDeleteError(formatApiError(error, "Impossible de supprimer l'épisode."));
+    },
+  });
+
+  const deleteBusy =
+    deleteSeriesMut.isPending ||
+    deleteSeasonMut.isPending ||
+    deleteEpisodeMut.isPending;
 
   const episodesOnDisk = countEpisodesOnDisk(seriesList);
 
-  const toggleSeries = (id: string) => {
-    setOpenIds((prev) => ({ ...prev, [id]: !prev[id] }));
+  const toggleSeries = (series: LibrarySeriesResponse) => {
+    setOpenIds((prev) => {
+      const nextOpen = !prev[series.id];
+      if (nextOpen) {
+        const seasonIds = series.seasons.map((s) => s.id);
+        setOpenSeasonIds((seasonPrev) => {
+          const hasAnyKey = seasonIds.some((sid) => sid in seasonPrev);
+          if (!hasAnyKey && series.seasons[0]) {
+            return { ...seasonPrev, [series.seasons[0].id]: true };
+          }
+          return seasonPrev;
+        });
+      }
+      return { ...prev, [series.id]: nextOpen };
+    });
+  };
+
+  const toggleSeason = (seasonId: string) => {
+    setOpenSeasonIds((prev) => ({ ...prev, [seasonId]: !prev[seasonId] }));
   };
 
   return (
@@ -128,6 +218,8 @@ export function LibraryPanel() {
           <p className="text-sm text-ad-err-fg">Impossible de charger la bibliothèque.</p>
         )}
 
+        {deleteError ? <ErrorStrip>{deleteError}</ErrorStrip> : null}
+
         {!libraryQuery.isLoading && !libraryQuery.isError && seriesList.length === 0 && (
           <div className="rounded-md border border-dashed border-border bg-ad-inset/40 px-4 py-8 text-center text-sm text-ad-muted">
             Aucune série dans la bibliothèque.
@@ -147,86 +239,159 @@ export function LibraryPanel() {
                   key={series.id}
                   className="overflow-hidden rounded-md border border-border bg-card"
                 >
-                  <button
-                    type="button"
-                    className="flex w-full items-center gap-3 px-3 py-3 text-left transition-colors hover:bg-ad-inset/50"
-                    aria-expanded={isOpen}
-                    onClick={() => toggleSeries(series.id)}
-                  >
-                    <span
-                      className="flex size-11 shrink-0 items-center justify-center rounded-md bg-ad-tile text-sm font-semibold text-primary-foreground"
-                      aria-hidden
+                  <div className="flex items-center gap-0.5">
+                    <button
+                      type="button"
+                      className="flex min-w-0 flex-1 items-center gap-3 px-3 py-3 text-left transition-colors hover:bg-ad-inset/50"
+                      aria-expanded={isOpen}
+                      onClick={() => toggleSeries(series)}
                     >
-                      {titleInitials(series.title)}
-                    </span>
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate font-medium text-foreground">
-                        {series.title}
+                      <span
+                        className="flex size-11 shrink-0 items-center justify-center rounded-md bg-ad-tile text-sm font-semibold text-primary-foreground"
+                        aria-hidden
+                      >
+                        {titleInitials(series.title)}
                       </span>
-                      <span className="mt-0.5 block text-xs text-ad-muted">
-                        {seasonCount} saison{seasonCount > 1 ? 's' : ''} · {episodeCount}{' '}
-                        épisode{episodeCount > 1 ? 's' : ''}
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate font-medium text-foreground">
+                          {series.title}
+                        </span>
+                        <span className="mt-0.5 block text-xs text-ad-muted">
+                          {seasonCount} saison{seasonCount > 1 ? 's' : ''} · {episodeCount}{' '}
+                          épisode{episodeCount > 1 ? 's' : ''}
+                        </span>
                       </span>
-                    </span>
-                    {activityBadge ? (
-                      <StatusBadge
-                        kind={activityBadge.kind}
-                        label={activityBadge.label}
-                        className="hidden sm:inline-flex"
+                      {activityBadge ? (
+                        <StatusBadge
+                          kind={activityBadge.kind}
+                          label={activityBadge.label}
+                          className="hidden sm:inline-flex"
+                        />
+                      ) : null}
+                      <ChevronDown
+                        className={cn(
+                          'size-4 shrink-0 text-ad-muted transition-transform',
+                          isOpen && 'rotate-180',
+                        )}
+                        aria-hidden
                       />
-                    ) : null}
-                    <ChevronDown
-                      className={cn(
-                        'size-4 shrink-0 text-ad-muted transition-transform',
-                        isOpen && 'rotate-180',
-                      )}
-                      aria-hidden
-                    />
-                  </button>
+                    </button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-xs"
+                      className="mr-2 shrink-0 text-ad-muted hover:text-foreground"
+                      disabled={deleteBusy}
+                      aria-label={`Supprimer ${series.title}`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        if (confirm(`Supprimer la série « ${series.title} » ?`)) {
+                          deleteSeriesMut.mutate({ path: { id: series.id } });
+                        }
+                      }}
+                    >
+                      <Trash2 className="size-3.5" aria-hidden />
+                    </Button>
+                  </div>
 
                   {isOpen ? (
                     <div className="border-t border-border px-3 pb-3 pt-2">
-                      {series.seasons.map((season) => (
-                        <div key={season.id} className="py-2 first:pt-1">
-                          <p className="mb-2 text-xs font-medium uppercase tracking-wide text-ad-muted">
-                            Saison {formatSeasonLabel(season.number)}
-                          </p>
-                          <ul className="space-y-1">
-                            {season.episodes.map((ep) => {
-                              const badge = episodeStatusBadge(ep.status);
-                              return (
-                                <li
-                                  key={ep.id}
-                                  className="grid grid-cols-[64px_1fr_auto] items-start gap-x-2 gap-y-0.5 rounded-sm px-1 py-1.5 text-sm hover:bg-ad-inset/40"
-                                >
-                                  <span className="font-mono text-xs text-ad-muted">
-                                    {String(ep.number).padStart(2, '0')}
-                                  </span>
-                                  <div className="min-w-0">
-                                    <span className="text-foreground">
-                                      {ep.title ? ep.title : `Épisode ${ep.number}`}
-                                    </span>
-                                    {ep.file_path ? (
-                                      <p
-                                        className="mt-0.5 truncate font-mono text-xs text-ad-muted"
-                                        title={ep.file_path}
+                      {series.seasons.map((season) => {
+                        const seasonOpen = openSeasonIds[season.id] ?? false;
+                        const seasonLabel = formatSeasonLabel(season.number);
+
+                        return (
+                          <div key={season.id} className="py-2 first:pt-1">
+                            <div className="mb-2 flex items-center gap-0.5">
+                              <button
+                                type="button"
+                                className="flex min-w-0 flex-1 items-center gap-1.5 rounded-sm px-1 py-1 text-left transition-colors hover:bg-ad-inset/40"
+                                aria-expanded={seasonOpen}
+                                onClick={() => toggleSeason(season.id)}
+                              >
+                                <ChevronDown
+                                  className={cn(
+                                    'size-3.5 shrink-0 text-ad-muted transition-transform',
+                                    seasonOpen && 'rotate-180',
+                                  )}
+                                  aria-hidden
+                                />
+                                <span className="text-xs font-medium uppercase tracking-wide text-ad-muted">
+                                  Saison {seasonLabel}
+                                </span>
+                              </button>
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon-xs"
+                                className="shrink-0 text-ad-muted hover:text-foreground"
+                                disabled={deleteBusy}
+                                aria-label={`Supprimer la saison ${seasonLabel}`}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  if (confirm(`Supprimer la saison ${seasonLabel} ?`)) {
+                                    deleteSeasonMut.mutate({ path: { id: season.id } });
+                                  }
+                                }}
+                              >
+                                <Trash2 className="size-3" aria-hidden />
+                              </Button>
+                            </div>
+                            {seasonOpen ? (
+                              <ul className="space-y-1">
+                                {season.episodes.map((ep) => {
+                                  const badge = episodeStatusBadge(ep.status);
+                                  return (
+                                    <li
+                                      key={ep.id}
+                                      className="grid grid-cols-[64px_1fr_auto_auto] items-start gap-x-2 gap-y-0.5 rounded-sm px-1 py-1.5 text-sm hover:bg-ad-inset/40"
+                                    >
+                                      <span className="font-mono text-xs text-ad-muted">
+                                        {String(ep.number).padStart(2, '0')}
+                                      </span>
+                                      <div className="min-w-0">
+                                        <span className="text-foreground">
+                                          {ep.title ? ep.title : `Épisode ${ep.number}`}
+                                        </span>
+                                        {ep.file_path ? (
+                                          <p
+                                            className="mt-0.5 truncate font-mono text-xs text-ad-muted"
+                                            title={ep.file_path}
+                                          >
+                                            {ep.file_path}
+                                          </p>
+                                        ) : null}
+                                        {ep.error_message ? (
+                                          <p className="mt-0.5 text-xs text-ad-err-fg">
+                                            {ep.error_message}
+                                          </p>
+                                        ) : null}
+                                      </div>
+                                      <StatusBadge kind={badge.kind} label={badge.label} />
+                                      <Button
+                                        type="button"
+                                        variant="ghost"
+                                        size="icon-xs"
+                                        className="text-ad-muted hover:text-foreground"
+                                        disabled={deleteBusy}
+                                        aria-label={`Supprimer l'épisode ${ep.number}`}
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          if (confirm(`Supprimer l'épisode ${ep.number} ?`)) {
+                                            deleteEpisodeMut.mutate({ path: { id: ep.id } });
+                                          }
+                                        }}
                                       >
-                                        {ep.file_path}
-                                      </p>
-                                    ) : null}
-                                    {ep.error_message ? (
-                                      <p className="mt-0.5 text-xs text-ad-err-fg">
-                                        {ep.error_message}
-                                      </p>
-                                    ) : null}
-                                  </div>
-                                  <StatusBadge kind={badge.kind} label={badge.label} />
-                                </li>
-                              );
-                            })}
-                          </ul>
-                        </div>
-                      ))}
+                                        <Trash2 className="size-3" aria-hidden />
+                                      </Button>
+                                    </li>
+                                  );
+                                })}
+                              </ul>
+                            ) : null}
+                          </div>
+                        );
+                      })}
                     </div>
                   ) : null}
                 </li>

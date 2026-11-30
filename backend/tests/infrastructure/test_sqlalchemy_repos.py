@@ -261,12 +261,75 @@ def test_upsert_series_by_id_updates_release_year(session_factory) -> None:
     ]
 
 
+def test_get_series_season_and_delete_episode(session_factory) -> None:
+    repo = SqlAlchemyLibraryRepository(session_factory)
+    repo.upsert_series(Series(id="s1", title="Show", release_year=2020))
+    repo.upsert_season(Season(id="sea1", series_id="s1", number=1))
+    repo.upsert_episode(
+        Episode(
+            id="e1",
+            season_id="sea1",
+            number=1,
+            title=None,
+            status=EpisodeStatus.COMPLETED,
+            source_url="https://x/1",
+            file_path="/tmp/a.mp4",
+        )
+    )
+    assert repo.get_series("s1").title == "Show"
+    assert repo.get_season("sea1").number == 1
+    repo.delete_episode("e1")
+    assert repo.list_episodes("sea1") == []
+    repo.delete_episode("missing")  # no error
+
+
 def test_delete_series_removes_series(session_factory) -> None:
     repo = SqlAlchemyLibraryRepository(session_factory)
     repo.upsert_series(Series(id="s1", title="Show", release_year=2020))
     repo.delete_series("s1")
     assert repo.list_series() == []
     repo.delete_series("missing")
+
+
+def test_delete_series_removes_seasons_and_episodes(session_factory) -> None:
+    repo = SqlAlchemyLibraryRepository(session_factory)
+    repo.upsert_series(Series(id="s1", title="Show", release_year=2020))
+    repo.upsert_series(Series(id="s2", title="Other", release_year=2021))
+    repo.upsert_season(Season(id="sea1", series_id="s1", number=1))
+    repo.upsert_season(Season(id="sea2", series_id="s1", number=2))
+    repo.upsert_season(Season(id="sea3", series_id="s2", number=1))
+    for episode_id, season_id, number in (
+        ("e1", "sea1", 1),
+        ("e2", "sea2", 1),
+        ("e3", "sea3", 1),
+    ):
+        repo.upsert_episode(
+            Episode(
+                id=episode_id,
+                season_id=season_id,
+                number=number,
+                title=None,
+                status=EpisodeStatus.COMPLETED,
+                source_url=f"https://x/{episode_id}",
+                file_path=f"/tmp/{episode_id}.mp4",
+            )
+        )
+
+    repo.delete_series("s1")
+
+    with session_factory() as session:
+        assert session.get(SeriesRow, "s1") is None
+        assert session.get(SeasonRow, "sea1") is None
+        assert session.get(SeasonRow, "sea2") is None
+        assert session.get(EpisodeRow, "e1") is None
+        assert session.get(EpisodeRow, "e2") is None
+        assert session.get(SeriesRow, "s2") is not None
+        assert session.get(SeasonRow, "sea3") is not None
+        assert session.get(EpisodeRow, "e3") is not None
+    assert repo.list_seasons("s1") == []
+    assert repo.list_episodes("sea1") == []
+    assert repo.list_episodes("sea2") == []
+    assert repo.list_seasons("s2") == [Season(id="sea3", series_id="s2", number=1)]
 
 
 def test_reassign_season_moves_season_to_new_series(session_factory) -> None:

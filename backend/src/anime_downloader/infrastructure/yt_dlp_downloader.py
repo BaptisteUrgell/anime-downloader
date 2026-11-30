@@ -5,8 +5,9 @@ from pathlib import Path
 import yt_dlp
 from yt_dlp.utils import DownloadError
 
+from anime_downloader.domain.errors import DownloadCancelled
 from anime_downloader.domain.model import MediaLocator
-from anime_downloader.domain.ports import ProgressCallback
+from anime_downloader.domain.ports import AbortCheck, ProgressCallback
 
 
 class YtDlpMediaDownloader:
@@ -21,6 +22,7 @@ class YtDlpMediaDownloader:
         destination: str,
         *,
         on_progress: ProgressCallback | None = None,
+        should_abort: AbortCheck | None = None,
     ) -> str:
         dest_path = Path(destination).expanduser().resolve()
         dest_path.parent.mkdir(parents=True, exist_ok=True)
@@ -46,13 +48,23 @@ class YtDlpMediaDownloader:
             "fragment_retries": 3,
             "overwrites": True,
         }
+        progress_hooks: list = []
         if on_progress is not None:
             on_progress(0.0)
-            options["progress_hooks"] = [_make_progress_hook(on_progress)]
+            progress_hooks.append(_make_progress_hook(on_progress))
+        if should_abort is not None:
+            progress_hooks.append(_make_abort_hook(should_abort))
+        if progress_hooks:
+            options["progress_hooks"] = progress_hooks
 
         try:
             with yt_dlp.YoutubeDL(options) as ydl:
                 ydl.download([media.url])
+        except DownloadCancelled:
+            for leftover in dest_path.parent.glob(f"{temp_glob_stem.name}.*"):
+                if leftover != dest_path:
+                    leftover.unlink(missing_ok=True)
+            raise
         except DownloadError:
             for leftover in dest_path.parent.glob(f"{temp_glob_stem.name}.*"):
                 if leftover != dest_path:
@@ -97,5 +109,13 @@ def _make_progress_hook(on_progress: ProgressCallback):
         if not isinstance(downloaded, (int, float)):
             return
         on_progress(min(100.0, float(downloaded) * 100.0 / float(total)))
+
+    return hook
+
+
+def _make_abort_hook(should_abort: AbortCheck):
+    def hook(status: dict) -> None:
+        if should_abort():
+            raise DownloadCancelled()
 
     return hook
