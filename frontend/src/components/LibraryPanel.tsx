@@ -5,6 +5,7 @@ import { ChevronDown } from 'lucide-react';
 import { listLibraryOptions } from '@/api/client/@tanstack/react-query.gen';
 import type { EpisodeStatus, LibrarySeriesResponse } from '@/api/client';
 import { StatusBadge, type StatusBadgeKind } from '@/components/StatusBadge';
+import { formatSeasonLabel } from '@/lib/seasonLabel';
 import { cn } from 'cn';
 
 function titleInitials(title: string): string {
@@ -188,7 +189,7 @@ export function LibraryPanel() {
                       {series.seasons.map((season) => (
                         <div key={season.id} className="py-2 first:pt-1">
                           <p className="mb-2 text-xs font-medium uppercase tracking-wide text-ad-muted">
-                            Saison {season.number}
+                            Saison {formatSeasonLabel(season.number)}
                           </p>
                           <ul className="space-y-1">
                             {season.episodes.map((ep) => {

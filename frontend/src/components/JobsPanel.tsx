@@ -91,9 +91,13 @@ function humanizeSlug(slug: string): string {
 function parseJobSeasonLabel(sourceUrl: string): { title: string; season: string | null } {
   try {
     const { pathname } = new URL(sourceUrl);
-    const catalogueMatch = pathname.match(/\/catalogue\/([^/]+)\/saison(\d+)/i);
-    if (catalogueMatch) {
-      return { title: humanizeSlug(catalogueMatch[1]), season: catalogueMatch[2] };
+    const saisonMatch = pathname.match(/\/catalogue\/([^/]+)\/saison(\d+)/i);
+    if (saisonMatch) {
+      return { title: humanizeSlug(saisonMatch[1]), season: saisonMatch[2] };
+    }
+    const kaiMatch = pathname.match(/\/catalogue\/([^/]+)\/kai(?:\/|$)/i);
+    if (kaiMatch) {
+      return { title: humanizeSlug(kaiMatch[1]), season: 'kai' };
     }
   } catch {
     // fall through

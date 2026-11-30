@@ -28,7 +28,10 @@ from anime_downloader.infrastructure.db.session import (
 from tests.support.fake_season_adapter import FakeSeasonAdapter
 from anime_downloader.infrastructure.http_downloader import FakeMediaDownloader
 from anime_downloader.infrastructure.ids import UuidIdGenerator
-from anime_downloader.infrastructure.library_paths import build_episode_path
+from anime_downloader.infrastructure.library_paths import (
+    KAI_SEASON_NUMBER,
+    build_episode_path,
+)
 from anime_downloader.infrastructure.persistence.job_repository import (
     SqlAlchemyJobRepository,
 )
@@ -838,6 +841,50 @@ def test_worker_skips_already_completed_episodes(env) -> None:
     assert (
         library_root / "fake-show" / "1" / "S01E01 - Episode 1.mp4"
     ).read_bytes() == b"already-there"
+
+
+def test_worker_writes_kai_season_path(env) -> None:
+    jobs, library, library_root = env
+    registry = AdapterRegistry([FakeSeasonAdapter(episode_count=1)])
+    ids = UuidIdGenerator()
+
+    job = start_season_download(
+        url="https://fake.local/season/Naruto Shippuden/-1",
+        registry=registry,
+        jobs=jobs,
+        library=library,
+        ids=ids,
+    )
+
+    worker = DownloadWorker(
+        jobs=jobs,
+        library=library,
+        registry=registry,
+        downloader=FakeMediaDownloader(payload=b"kai-bytes"),
+        library_root=library_root,
+        sleep=lambda _: None,
+    )
+    worker.start_background()
+    try:
+        worker.enqueue(job.id)
+        assert worker.wait_idle(timeout=5.0)
+    finally:
+        worker.stop()
+
+    expected = (
+        library_root
+        / "Naruto Shippuden (2020)"
+        / "Season kai"
+        / "Naruto Shippuden SkaiE01.mp4"
+    )
+    assert expected.is_file()
+    assert expected.read_bytes() == b"kai-bytes"
+    assert job.series_id is not None
+    assert job.season_id is not None
+    seasons = library.list_seasons(job.series_id)
+    assert any(s.number == KAI_SEASON_NUMBER for s in seasons)
+    episodes = library.list_episodes(job.season_id)
+    assert episodes[0].file_path == str(expected.resolve())
 
 
 def test_worker_module_has_top_level_imports_only() -> None:

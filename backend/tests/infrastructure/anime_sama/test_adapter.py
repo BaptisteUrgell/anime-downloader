@@ -9,9 +9,12 @@ from anime_downloader.api.deps import build_default_registry
 from anime_downloader.domain.model import EpisodeRef, SourceUrl
 from anime_downloader.infrastructure.anime_sama.adapter import AnimeSamaAdapter
 from anime_downloader.infrastructure.anime_sama.provider import AnimeSamaError, AnimeSamaProvider
+from anime_downloader.infrastructure.library_paths import KAI_SEASON_NUMBER
 
 FIXTURES = Path(__file__).parent / "fixtures"
 SEASON_URL = "https://anime-sama.to/catalogue/dreamland/saison1/vostfr/"
+KAI_URL = "https://anime-sama.to/catalogue/naruto-shippuden/kai/vostfr/"
+FILM_URL = "https://anime-sama.to/catalogue/naruto-shippuden/film/vostfr/"
 HELLS_SEASON_URL = "https://anime-sama.to/catalogue/hells-paradise/saison1/vostfr/"
 DREAMLAND_OEUVRE = """
 <h1 id="titreOeuvre" class="oe-titre">Dreamland</h1>
@@ -112,4 +115,19 @@ def test_adapter_next_episode_stays_within_season():
         )
         is None
     )
+    provider.close()
+
+
+def test_adapter_discover_kai_uses_sentinel_season():
+    adapter, provider = _adapter(_season_html(), DREAMLAND_OEUVRE)
+    discovery = adapter.discover_season(SourceUrl.parse(KAI_URL))
+    assert discovery.season_number == KAI_SEASON_NUMBER
+    assert discovery.series_title == "Dreamland"
+    provider.close()
+
+
+def test_adapter_rejects_unknown_non_numeric_segment():
+    adapter, provider = _adapter(_season_html(), DREAMLAND_OEUVRE)
+    with pytest.raises(ValueError, match="Cannot parse season"):
+        adapter.discover_season(SourceUrl.parse(FILM_URL))
     provider.close()
