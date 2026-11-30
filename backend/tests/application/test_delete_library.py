@@ -28,6 +28,7 @@ from anime_downloader.infrastructure.db.session import (
     make_session_factory,
     run_migrations,
 )
+from anime_downloader.infrastructure.library_disk import FsLibraryDisk
 from anime_downloader.infrastructure.library_paths import (
     build_episode_path,
     season_folder_name,
@@ -138,7 +139,7 @@ def test_delete_series_removes_db_and_folder_missing_file_ok(tmp_path: Path) -> 
         library=library,
         jobs=jobs,
         worker=MagicMock(),
-        library_root=library_root,
+        disk=FsLibraryDisk(library_root),
     )
 
     assert library.list_series() == []
@@ -158,7 +159,7 @@ def test_delete_episode_cascades_empty_season_and_series(tmp_path: Path) -> None
         library=library,
         jobs=jobs,
         worker=MagicMock(),
-        library_root=library_root,
+        disk=FsLibraryDisk(library_root),
     )
 
     assert library.get_episode(ep_ids[0]) is None
@@ -181,7 +182,7 @@ def test_delete_season_cascades_empty_series(tmp_path: Path) -> None:
         library=library,
         jobs=jobs,
         worker=MagicMock(),
-        library_root=library_root,
+        disk=FsLibraryDisk(library_root),
     )
 
     assert library.list_episodes(season_id) == []
@@ -226,7 +227,7 @@ def test_delete_season_keeps_series_when_other_seasons_remain(tmp_path: Path) ->
         library=library,
         jobs=jobs,
         worker=MagicMock(),
-        library_root=library_root,
+        disk=FsLibraryDisk(library_root),
     )
 
     assert library.get_series(series_id) is not None
@@ -238,7 +239,12 @@ def test_missing_entities_raise(tmp_path: Path) -> None:
     library, jobs = _repos(tmp_path)
     worker = MagicMock()
     library_root = tmp_path / "library"
-    kwargs = dict(library=library, jobs=jobs, worker=worker, library_root=library_root)
+    kwargs = dict(
+        library=library,
+        jobs=jobs,
+        worker=worker,
+        disk=FsLibraryDisk(library_root),
+    )
 
     with pytest.raises(SeriesNotFound):
         delete_series("missing", **kwargs)
@@ -283,7 +289,7 @@ def test_active_job_on_season_is_cancelled_then_deleted(tmp_path: Path) -> None:
         library=library,
         jobs=jobs,
         worker=worker,
-        library_root=library_root,
+        disk=FsLibraryDisk(library_root),
     )
 
     assert jobs.get("job-active").status == JobStatus.CANCELLED
@@ -313,7 +319,7 @@ def test_active_job_on_series_delete_cancels_by_series_id(tmp_path: Path) -> Non
         library=library,
         jobs=jobs,
         worker=worker,
-        library_root=library_root,
+        disk=FsLibraryDisk(library_root),
     )
 
     assert jobs.get("job-pending").status == JobStatus.CANCELLED
@@ -340,7 +346,7 @@ def test_delete_episode_cancels_jobs_on_same_season(tmp_path: Path) -> None:
         library=library,
         jobs=jobs,
         worker=worker,
-        library_root=library_root,
+        disk=FsLibraryDisk(library_root),
     )
 
     assert jobs.get("job-run").status == JobStatus.CANCELLED

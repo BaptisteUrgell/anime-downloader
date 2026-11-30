@@ -1,12 +1,11 @@
-from pathlib import Path
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Response, status
 
 from anime_downloader.api.deps import (
     get_job_repository,
+    get_library_disk,
     get_library_repository,
-    get_library_root,
     get_worker,
 )
 from anime_downloader.api.schemas import ErrorResponse, LibrarySeriesResponse
@@ -16,7 +15,7 @@ from anime_downloader.application.delete_library import (
     delete_series,
 )
 from anime_downloader.application.list_library import list_library
-from anime_downloader.domain.ports import JobRepository, LibraryRepository
+from anime_downloader.domain.ports import JobRepository, LibraryDisk, LibraryRepository
 from anime_downloader.infrastructure.worker import DownloadWorker
 
 router = APIRouter(prefix="/api/library", tags=["library"])
@@ -47,14 +46,14 @@ def delete_series_endpoint(
     library: Annotated[LibraryRepository, Depends(get_library_repository)],
     jobs: Annotated[JobRepository, Depends(get_job_repository)],
     worker: Annotated[DownloadWorker, Depends(get_worker)],
-    library_root: Annotated[Path, Depends(get_library_root)],
+    disk: Annotated[LibraryDisk, Depends(get_library_disk)],
 ) -> Response:
     delete_series(
         id,
         library=library,
         jobs=jobs,
         worker=worker,
-        library_root=library_root,
+        disk=disk,
     )
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
@@ -70,14 +69,14 @@ def delete_season_endpoint(
     library: Annotated[LibraryRepository, Depends(get_library_repository)],
     jobs: Annotated[JobRepository, Depends(get_job_repository)],
     worker: Annotated[DownloadWorker, Depends(get_worker)],
-    library_root: Annotated[Path, Depends(get_library_root)],
+    disk: Annotated[LibraryDisk, Depends(get_library_disk)],
 ) -> Response:
     delete_season(
         id,
         library=library,
         jobs=jobs,
         worker=worker,
-        library_root=library_root,
+        disk=disk,
     )
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
@@ -93,13 +92,13 @@ def delete_episode_endpoint(
     library: Annotated[LibraryRepository, Depends(get_library_repository)],
     jobs: Annotated[JobRepository, Depends(get_job_repository)],
     worker: Annotated[DownloadWorker, Depends(get_worker)],
-    library_root: Annotated[Path, Depends(get_library_root)],
+    disk: Annotated[LibraryDisk, Depends(get_library_disk)],
 ) -> Response:
     delete_episode(
         id,
         library=library,
         jobs=jobs,
         worker=worker,
-        library_root=library_root,
+        disk=disk,
     )
     return Response(status_code=status.HTTP_204_NO_CONTENT)

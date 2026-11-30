@@ -81,3 +81,15 @@ class Clock(Protocol):
 
 class IdGenerator(Protocol):
     def new_id(self) -> str: ...
+
+
+class LibraryDisk(Protocol):
+    def delete_episode_file(self, path: str) -> None: ...
+
+    def delete_series_directory(
+        self, title: str, release_year: int | None
+    ) -> None: ...
+
+    def delete_season_directory(
+        self, title: str, release_year: int | None, season_number: int
+    ) -> None: ...

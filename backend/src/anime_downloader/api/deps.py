@@ -15,6 +15,7 @@ from anime_downloader.domain.ports import (
     Clock,
     IdGenerator,
     JobRepository,
+    LibraryDisk,
     LibraryRepository,
     MediaDownloader,
     ProgressCallback,
@@ -34,6 +35,7 @@ from anime_downloader.infrastructure.persistence.job_repository import (
 from anime_downloader.infrastructure.persistence.library_repository import (
     SqlAlchemyLibraryRepository,
 )
+from anime_downloader.infrastructure.library_disk import FsLibraryDisk
 from anime_downloader.infrastructure.worker import DownloadWorker
 from anime_downloader.infrastructure.yt_dlp_downloader import YtDlpMediaDownloader
 
@@ -93,6 +95,7 @@ class AppContainer:
     engine: Engine
     jobs: JobRepository
     library: LibraryRepository
+    library_disk: LibraryDisk
     registry: AdapterRegistryPort
     ids: IdGenerator
     downloader: MediaDownloader
@@ -137,6 +140,7 @@ def build_container(
         engine=engine,
         jobs=jobs,
         library=library,
+        library_disk=FsLibraryDisk(library_root),
         registry=resolved_registry,
         ids=ids,
         downloader=resolved_downloader,
@@ -187,6 +191,12 @@ def get_library_root(
     container: Annotated[AppContainer, Depends(get_container)],
 ) -> Path:
     return container.library_root
+
+
+def get_library_disk(
+    container: Annotated[AppContainer, Depends(get_container)],
+) -> LibraryDisk:
+    return container.library_disk
 
 
 def get_clock(
