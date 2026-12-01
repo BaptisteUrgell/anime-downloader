@@ -17,7 +17,7 @@ const queryClient = new QueryClient({
 export function App() {
   return (
     <QueryClientProvider client={queryClient}>
-      <div className="min-h-screen bg-background text-foreground font-sans">
+      <div className="min-h-screen bg-[url('/background.jpeg')] bg-cover bg-center bg-fixed text-foreground font-sans">
         <AppHeader />
         <main className="mx-auto flex max-w-[1160px] flex-col gap-8 px-6 py-10 pb-16">
           <UrlDownloadForm />
