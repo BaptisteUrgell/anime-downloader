@@ -404,15 +404,15 @@ export function JobsPanel() {
                         <Button
                           type="button"
                           variant="ghost"
-                          size="xs"
-                          className="text-ad-muted hover:text-foreground"
+                          size="icon-xs"
+                          className="bg-ad-err-bg text-ad-err-fg hover:bg-ad-err-bg/80 hover:text-ad-err-fg"
                           disabled={dismissBusy}
+                          aria-label="Arrêter le téléchargement"
                           onClick={() =>
                             cancelMutation.mutate({ path: { id: job.id } })
                           }
                         >
-                          <Square className="size-3" aria-hidden />
-                          Arrêter
+                          <Square className="size-3 fill-current" aria-hidden />
                         </Button>
                       ) : null}
                       {showDismiss ? (
