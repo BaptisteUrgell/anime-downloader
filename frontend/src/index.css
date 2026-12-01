@@ -72,7 +72,7 @@
   --secondary: #f2f5f8;
   --secondary-foreground: #030616;
   --muted: #f2f5f8;
-  --muted-foreground: #46556c;
+  --muted-foreground: #2f3f55;
   --accent: #deebf8;
   --accent-foreground: #224873;
   --destructive: #a1261b;
@@ -92,8 +92,8 @@
   --sidebar-accent-foreground: #030616;
   --sidebar-border: #e3e8f0;
   --sidebar-ring: #336fad;
-  --ad-soft: #46556c;
-  --ad-muted: #6b7280;
+  --ad-soft: #3a4a5f;
+  --ad-muted: #4b5568;
   --ad-live: #336fad;
   --ad-inset: #f2f5f8;
   --ad-tile: #192840;
@@ -102,7 +102,7 @@
   --ad-err-bg: #fdecea;
   --ad-err-fg: #a1261b;
   --ad-track: #e3e8f0;
-  --ad-glass: rgba(255, 255, 255, 0.42);
+  --ad-glass: rgba(255, 255, 255, 0.45);
   --ad-glass-blur: 10px;
   --font-sans: Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-display: Manrope, Inter, sans-serif;
