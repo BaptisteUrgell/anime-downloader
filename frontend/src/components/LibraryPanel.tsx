@@ -12,6 +12,7 @@ import {
   listJobsQueryKey,
 } from '@/api/client/@tanstack/react-query.gen';
 import type { EpisodeStatus, LibrarySeriesResponse } from '@/api/client';
+import { ConfirmDeleteDialog } from '@/components/ConfirmDeleteDialog';
 import { StatusBadge, type StatusBadgeKind } from '@/components/StatusBadge';
 import { Button } from '@/components/ui/button';
 import { formatSeasonLabel } from '@/lib/seasonLabel';
@@ -91,6 +92,15 @@ function seriesEpisodeCount(series: LibrarySeriesResponse): number {
   return series.seasons.reduce((sum, season) => sum + season.episodes.length, 0);
 }
 
+type PendingDelete =
+  | null
+  | {
+      kind: 'series' | 'season' | 'episode'
+      id: string
+      title: string
+      description: string
+    }
+
 function ErrorStrip({ children }: { children: ReactNode }) {
   return (
     <div
@@ -114,6 +124,7 @@ export function LibraryPanel() {
   const [openIds, setOpenIds] = useState<Record<string, boolean>>({});
   const [openSeasonIds, setOpenSeasonIds] = useState<Record<string, boolean>>({});
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<PendingDelete>(null);
   const didInitOpen = useRef(false);
 
   useEffect(() => {
@@ -172,6 +183,34 @@ export function LibraryPanel() {
     deleteSeriesMut.isPending ||
     deleteSeasonMut.isPending ||
     deleteEpisodeMut.isPending;
+
+  const confirmPendingDelete = () => {
+    if (!pendingDelete) return;
+    switch (pendingDelete.kind) {
+      case 'series':
+        deleteSeriesMut.mutate(
+          { path: { id: pendingDelete.id } },
+          { onSettled: () => setPendingDelete(null) },
+        );
+        break;
+      case 'season':
+        deleteSeasonMut.mutate(
+          { path: { id: pendingDelete.id } },
+          { onSettled: () => setPendingDelete(null) },
+        );
+        break;
+      case 'episode':
+        deleteEpisodeMut.mutate(
+          { path: { id: pendingDelete.id } },
+          { onSettled: () => setPendingDelete(null) },
+        );
+        break;
+      default: {
+        const exhaustiveCheck: never = pendingDelete.kind;
+        return exhaustiveCheck;
+      }
+    }
+  };
 
   const episodesOnDisk = countEpisodesOnDisk(seriesList);
 
@@ -285,9 +324,12 @@ export function LibraryPanel() {
                       aria-label={`Supprimer ${series.title}`}
                       onClick={(e) => {
                         e.stopPropagation();
-                        if (confirm(`Supprimer la série « ${series.title} » ?`)) {
-                          deleteSeriesMut.mutate({ path: { id: series.id } });
-                        }
+                        setPendingDelete({
+                          kind: 'series',
+                          id: series.id,
+                          title: 'Supprimer la série ?',
+                          description: `Supprimer « ${series.title} » et tous ses fichiers ?`,
+                        });
                       }}
                     >
                       <Trash2 className="size-3.5" aria-hidden />
@@ -329,9 +371,12 @@ export function LibraryPanel() {
                                 aria-label={`Supprimer la saison ${seasonLabel}`}
                                 onClick={(e) => {
                                   e.stopPropagation();
-                                  if (confirm(`Supprimer la saison ${seasonLabel} ?`)) {
-                                    deleteSeasonMut.mutate({ path: { id: season.id } });
-                                  }
+                                  setPendingDelete({
+                                    kind: 'season',
+                                    id: season.id,
+                                    title: 'Supprimer la saison ?',
+                                    description: `Supprimer la saison ${seasonLabel} et ses épisodes ?`,
+                                  });
                                 }}
                               >
                                 <Trash2 className="size-3" aria-hidden />
@@ -377,9 +422,12 @@ export function LibraryPanel() {
                                         aria-label={`Supprimer l'épisode ${ep.number}`}
                                         onClick={(e) => {
                                           e.stopPropagation();
-                                          if (confirm(`Supprimer l'épisode ${ep.number} ?`)) {
-                                            deleteEpisodeMut.mutate({ path: { id: ep.id } });
-                                          }
+                                          setPendingDelete({
+                                            kind: 'episode',
+                                            id: ep.id,
+                                            title: "Supprimer l'épisode ?",
+                                            description: `Supprimer l'épisode ${ep.number} ?`,
+                                          });
                                         }}
                                       >
                                         <Trash2 className="size-3" aria-hidden />
@@ -400,6 +448,17 @@ export function LibraryPanel() {
           </ul>
         ) : null}
       </div>
+
+      <ConfirmDeleteDialog
+        open={pendingDelete != null}
+        onOpenChange={(open) => {
+          if (!open && !deleteBusy) setPendingDelete(null);
+        }}
+        title={pendingDelete?.title ?? ''}
+        description={pendingDelete?.description ?? ''}
+        busy={deleteBusy}
+        onConfirm={confirmPendingDelete}
+      />
     </section>
   );
 }
