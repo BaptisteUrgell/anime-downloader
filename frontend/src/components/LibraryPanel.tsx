@@ -197,7 +197,7 @@ export function LibraryPanel() {
   };
 
   return (
-    <section className="rounded-[7px] border border-border bg-card">
+    <section className="rounded-[7px] border border-border ad-glass">
       <header className="border-b border-border px-5 py-4">
         <h2 className="font-display text-lg font-bold tracking-tight text-foreground">
           Bibliothèque
