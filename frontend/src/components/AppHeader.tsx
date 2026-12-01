@@ -35,7 +35,7 @@ export function AppHeader() {
   const showLive = jobs.some((job) => isActiveJobStatus(job.status));
 
   return (
-    <header className="border-b border-border bg-card">
+    <header className="border-b border-border ad-glass">
       <div className="mx-auto flex max-w-[1160px] items-center justify-between gap-4 px-6 py-4">
         <div className="flex min-w-0 items-center gap-3">
           <div

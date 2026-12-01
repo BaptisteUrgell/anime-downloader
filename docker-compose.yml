@@ -6,8 +6,8 @@ services:
       - ./data:/data
     environment:
       DATA_DIR: /data
-    expose:
-      - "8000"
+    ports:
+      - "8000:8000"
 
   frontend:
     build: ./frontend

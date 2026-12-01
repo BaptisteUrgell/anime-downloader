@@ -229,7 +229,7 @@ export function JobsPanel() {
     cancelMutation.isPending;
 
   return (
-    <section className="rounded-[7px] border border-border bg-card">
+    <section className="rounded-[7px] border border-border ad-glass">
       <header className="flex flex-wrap items-start justify-between gap-3 border-b border-border px-5 py-4">
         <div className="min-w-0">
           <h2 className="font-display text-lg font-bold tracking-tight text-foreground">
@@ -404,15 +404,15 @@ export function JobsPanel() {
                         <Button
                           type="button"
                           variant="ghost"
-                          size="xs"
-                          className="text-ad-muted hover:text-foreground"
+                          size="icon-xs"
+                          className="bg-ad-err-bg text-ad-err-fg hover:bg-ad-err-bg/80 hover:text-ad-err-fg"
                           disabled={dismissBusy}
+                          aria-label="Arrêter le téléchargement"
                           onClick={() =>
                             cancelMutation.mutate({ path: { id: job.id } })
                           }
                         >
-                          <Square className="size-3" aria-hidden />
-                          Arrêter
+                          <Square className="size-3 fill-current" aria-hidden />
                         </Button>
                       ) : null}
                       {showDismiss ? (

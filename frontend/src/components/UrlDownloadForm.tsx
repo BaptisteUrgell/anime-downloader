@@ -119,7 +119,7 @@ export function UrlDownloadForm() {
   });
 
   return (
-    <section className="rounded-[7px] border border-border bg-card p-8">
+    <section className="rounded-[7px] border border-border ad-glass p-8">
       <p className="text-xs font-semibold uppercase tracking-[0.12em] text-[#2c5c8e] dark:text-[#76a9dd]">
         Nouveau téléchargement
       </p>

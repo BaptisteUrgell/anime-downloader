@@ -5,171 +5,193 @@
 @custom-variant dark (&:is(.dark *));
 
 @theme inline {
-    --radius-sm: calc(var(--radius) * 0.6);
-    --radius-md: calc(var(--radius) * 0.8);
-    --radius-lg: var(--radius);
-    --radius-xl: calc(var(--radius) * 1.4);
-    --radius-2xl: calc(var(--radius) * 1.8);
-    --radius-3xl: calc(var(--radius) * 2.2);
-    --radius-4xl: calc(var(--radius) * 2.6);
-    --color-background: var(--background);
-    --color-foreground: var(--foreground);
-    --color-card: var(--card);
-    --color-card-foreground: var(--card-foreground);
-    --color-popover: var(--popover);
-    --color-popover-foreground: var(--popover-foreground);
-    --color-primary: var(--primary);
-    --color-primary-foreground: var(--primary-foreground);
-    --color-secondary: var(--secondary);
-    --color-secondary-foreground: var(--secondary-foreground);
-    --color-muted: var(--muted);
-    --color-muted-foreground: var(--muted-foreground);
-    --color-accent: var(--accent);
-    --color-accent-foreground: var(--accent-foreground);
-    --color-destructive: var(--destructive);
-    --color-border: var(--border);
-    --color-input: var(--input);
-    --color-ring: var(--ring);
-    --color-chart-1: var(--chart-1);
-    --color-chart-2: var(--chart-2);
-    --color-chart-3: var(--chart-3);
-    --color-chart-4: var(--chart-4);
-    --color-chart-5: var(--chart-5);
-    --color-sidebar: var(--sidebar);
-    --color-sidebar-foreground: var(--sidebar-foreground);
-    --color-sidebar-primary: var(--sidebar-primary);
-    --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
-    --color-sidebar-accent: var(--sidebar-accent);
-    --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
-    --color-sidebar-border: var(--sidebar-border);
-    --color-sidebar-ring: var(--sidebar-ring);
-    --color-ad-soft: var(--ad-soft);
-    --color-ad-muted: var(--ad-muted);
-    --color-ad-live: var(--ad-live);
-    --color-ad-inset: var(--ad-inset);
-    --color-ad-tile: var(--ad-tile);
-    --color-ad-ok-bg: var(--ad-ok-bg);
-    --color-ad-ok-fg: var(--ad-ok-fg);
-    --color-ad-err-bg: var(--ad-err-bg);
-    --color-ad-err-fg: var(--ad-err-fg);
-    --color-ad-track: var(--ad-track);
-    --font-sans: var(--font-sans);
-    --font-display: var(--font-display);
-    --font-mono: var(--font-mono);
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+  --radius-3xl: calc(var(--radius) * 2.2);
+  --radius-4xl: calc(var(--radius) * 2.6);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+  --color-ad-soft: var(--ad-soft);
+  --color-ad-muted: var(--ad-muted);
+  --color-ad-live: var(--ad-live);
+  --color-ad-inset: var(--ad-inset);
+  --color-ad-tile: var(--ad-tile);
+  --color-ad-ok-bg: var(--ad-ok-bg);
+  --color-ad-ok-fg: var(--ad-ok-fg);
+  --color-ad-err-bg: var(--ad-err-bg);
+  --color-ad-err-fg: var(--ad-err-fg);
+  --color-ad-track: var(--ad-track);
+  --color-ad-glass: var(--ad-glass);
+  --font-sans: var(--font-sans);
+  --font-display: var(--font-display);
+  --font-mono: var(--font-mono);
 }
 
 :root {
-    --radius: 0.4375rem;
-    --background: #f2f5f8;
-    --foreground: #030616;
-    --card: #ffffff;
-    --card-foreground: #030616;
-    --popover: #ffffff;
-    --popover-foreground: #030616;
-    --primary: #030616;
-    --primary-foreground: #ffffff;
-    --secondary: #f2f5f8;
-    --secondary-foreground: #030616;
-    --muted: #f2f5f8;
-    --muted-foreground: #46556c;
-    --accent: #deebf8;
-    --accent-foreground: #224873;
-    --destructive: #a1261b;
-    --border: #e3e8f0;
-    --input: #cdd5df;
-    --ring: #336fad;
-    --chart-1: #336fad;
-    --chart-2: #46556c;
-    --chart-3: #224873;
-    --chart-4: #6b7280;
-    --chart-5: #192840;
-    --sidebar: #ffffff;
-    --sidebar-foreground: #030616;
-    --sidebar-primary: #030616;
-    --sidebar-primary-foreground: #ffffff;
-    --sidebar-accent: #f2f5f8;
-    --sidebar-accent-foreground: #030616;
-    --sidebar-border: #e3e8f0;
-    --sidebar-ring: #336fad;
-    --ad-soft: #46556c;
-    --ad-muted: #6b7280;
-    --ad-live: #336fad;
-    --ad-inset: #f2f5f8;
-    --ad-tile: #192840;
-    --ad-ok-bg: #eaf1ed;
-    --ad-ok-fg: #44534a;
-    --ad-err-bg: #fdecea;
-    --ad-err-fg: #a1261b;
-    --ad-track: #e3e8f0;
-    --font-sans: Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
-    --font-display: Manrope, Inter, sans-serif;
-    --font-mono: "JetBrains Mono", ui-monospace, monospace;
+  --radius: 0.4375rem;
+  --background: #f2f5f8;
+  --foreground: #030616;
+  --card: #ffffff;
+  --card-foreground: #030616;
+  --popover: #ffffff;
+  --popover-foreground: #030616;
+  --primary: #030616;
+  --primary-foreground: #ffffff;
+  --secondary: #f2f5f8;
+  --secondary-foreground: #030616;
+  --muted: #f2f5f8;
+  --muted-foreground: #2f3f55;
+  --accent: #deebf8;
+  --accent-foreground: #224873;
+  --destructive: #a1261b;
+  --border: #e3e8f0;
+  --input: #cdd5df;
+  --ring: #336fad;
+  --chart-1: #336fad;
+  --chart-2: #46556c;
+  --chart-3: #224873;
+  --chart-4: #6b7280;
+  --chart-5: #192840;
+  --sidebar: #ffffff;
+  --sidebar-foreground: #030616;
+  --sidebar-primary: #030616;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #f2f5f8;
+  --sidebar-accent-foreground: #030616;
+  --sidebar-border: #e3e8f0;
+  --sidebar-ring: #336fad;
+  --ad-soft: #3a4a5f;
+  --ad-muted: #4b5568;
+  --ad-live: #336fad;
+  --ad-inset: #f2f5f8;
+  --ad-tile: #192840;
+  --ad-ok-bg: #eaf1ed;
+  --ad-ok-fg: #44534a;
+  --ad-err-bg: #fdecea;
+  --ad-err-fg: #a1261b;
+  --ad-track: #e3e8f0;
+  --ad-glass: rgba(255, 255, 255, 0.45);
+  --ad-glass-blur: 10px;
+  --font-sans: Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-display: Manrope, Inter, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
 }
 
 .dark {
-    --background: #030616;
-    --foreground: #ffffff;
-    --card: #0c1024;
-    --card-foreground: #ffffff;
-    --popover: #0c1024;
-    --popover-foreground: #ffffff;
-    --primary: #ffffff;
-    --primary-foreground: #030616;
-    --secondary: #151b33;
-    --secondary-foreground: #ffffff;
-    --muted: #151b33;
-    --muted-foreground: #cdd5df;
-    --accent: rgba(118, 169, 221, 0.18);
-    --accent-foreground: #a8c9eb;
-    --destructive: #fda29b;
-    --border: rgba(255, 255, 255, 0.10);
-    --input: rgba(255, 255, 255, 0.20);
-    --ring: #76a9dd;
-    --chart-1: #76a9dd;
-    --chart-2: #cdd5df;
-    --chart-3: #a8c9eb;
-    --chart-4: #99a9bd;
-    --chart-5: #224873;
-    --sidebar: #0c1024;
-    --sidebar-foreground: #ffffff;
-    --sidebar-primary: #76a9dd;
-    --sidebar-primary-foreground: #030616;
-    --sidebar-accent: #151b33;
-    --sidebar-accent-foreground: #ffffff;
-    --sidebar-border: rgba(255, 255, 255, 0.10);
-    --sidebar-ring: #76a9dd;
-    --ad-soft: #cdd5df;
-    --ad-muted: #99a9bd;
-    --ad-live: #76a9dd;
-    --ad-inset: #151b33;
-    --ad-tile: #224873;
-    --ad-ok-bg: rgba(124, 164, 141, 0.18);
-    --ad-ok-fg: #aecebb;
-    --ad-err-bg: rgba(240, 68, 56, 0.14);
-    --ad-err-fg: #fda29b;
-    --ad-track: rgba(255, 255, 255, 0.10);
+  --background: #030616;
+  --foreground: #ffffff;
+  --card: #0c1024;
+  --card-foreground: #ffffff;
+  --popover: #0c1024;
+  --popover-foreground: #ffffff;
+  --primary: #ffffff;
+  --primary-foreground: #030616;
+  --secondary: #151b33;
+  --secondary-foreground: #ffffff;
+  --muted: #151b33;
+  --muted-foreground: #cdd5df;
+  --accent: rgba(118, 169, 221, 0.18);
+  --accent-foreground: #a8c9eb;
+  --destructive: #fda29b;
+  --border: rgba(255, 255, 255, 0.1);
+  --input: rgba(255, 255, 255, 0.2);
+  --ring: #76a9dd;
+  --chart-1: #76a9dd;
+  --chart-2: #cdd5df;
+  --chart-3: #a8c9eb;
+  --chart-4: #99a9bd;
+  --chart-5: #224873;
+  --sidebar: #0c1024;
+  --sidebar-foreground: #ffffff;
+  --sidebar-primary: #76a9dd;
+  --sidebar-primary-foreground: #030616;
+  --sidebar-accent: #151b33;
+  --sidebar-accent-foreground: #ffffff;
+  --sidebar-border: rgba(255, 255, 255, 0.1);
+  --sidebar-ring: #76a9dd;
+  --ad-soft: #cdd5df;
+  --ad-muted: #99a9bd;
+  --ad-live: #76a9dd;
+  --ad-inset: #151b33;
+  --ad-tile: #224873;
+  --ad-ok-bg: rgba(124, 164, 141, 0.18);
+  --ad-ok-fg: #aecebb;
+  --ad-err-bg: rgba(240, 68, 56, 0.14);
+  --ad-err-fg: #fda29b;
+  --ad-track: rgba(255, 255, 255, 0.1);
+  --ad-glass: rgba(12, 16, 36, 0.45);
+  --ad-glass-blur: 10px;
+}
+
+.ad-glass {
+  background-color: var(--ad-glass);
+  backdrop-filter: blur(var(--ad-glass-blur));
+  -webkit-backdrop-filter: blur(var(--ad-glass-blur));
+}
+
+.ad-app-shell {
+  background-image: url("/background.jpeg");
+  background-size: cover;
+  background-position: center;
+  background-attachment: fixed;
+}
+
+.dark .ad-app-shell {
+  background-image: url("/background-dark.jpeg");
 }
 
 @keyframes adPulse {
-    0%,
-    100% {
-        opacity: 1;
-    }
-    50% {
-        opacity: 0.35;
-    }
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
 }
 
 .ad-pulse {
-    animation: adPulse 1.25s ease-in-out infinite;
+  animation: adPulse 1.25s ease-in-out infinite;
 }
 
 @layer base {
   * {
     @apply border-border outline-ring/50;
-    }
+  }
   body {
     @apply bg-background text-foreground;
     font-family: var(--font-sans);
-    }
+  }
 }
