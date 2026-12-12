@@ -1276,6 +1276,87 @@ def test_wait_cancelled_false_while_active_then_clears_bookkeeping(env) -> None:
         worker.stop()
 
 
+def test_request_cancel_releases_queued_job_while_another_runs(env) -> None:
+    jobs, library, library_root = env
+    registry = AdapterRegistry([FakeSeasonAdapter(episode_count=1)])
+    ids = UuidIdGenerator()
+    job_a_entered = threading.Event()
+    job_a_release = threading.Event()
+
+    class _GateDownloader:
+        def download(
+            self,
+            media: MediaLocator,
+            destination: str,
+            *,
+            on_progress=None,
+            should_abort=None,
+        ) -> str:
+            _ = media, on_progress
+            job_a_entered.set()
+            assert job_a_release.wait(timeout=5.0)
+            if should_abort and should_abort():
+                raise DownloadCancelled()
+            path = Path(destination)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b"ok")
+            return str(path)
+
+    job_a = start_season_download(
+        url="https://fake.local/season/show-a/1",
+        registry=registry,
+        jobs=jobs,
+        library=library,
+        ids=ids,
+    )
+    job_b = start_season_download(
+        url="https://fake.local/season/show-b/1",
+        registry=registry,
+        jobs=jobs,
+        library=library,
+        ids=ids,
+    )
+    assert job_a.season_id is not None
+    assert job_b.season_id is not None
+
+    worker = DownloadWorker(
+        jobs=jobs,
+        library=library,
+        registry=registry,
+        downloader=_GateDownloader(),
+        library_root=library_root,
+        sleep=lambda _: None,
+    )
+    worker.start_background()
+    try:
+        worker.enqueue(job_a.id)
+        worker.enqueue(job_b.id)
+        assert job_a_entered.wait(timeout=5.0)
+
+        worker.request_cancel(job_b.id)
+        stored_b = jobs.get(job_b.id)
+        assert stored_b is not None
+        stored_b.status = JobStatus.CANCELLED
+        jobs.save(stored_b)
+
+        assert worker.wait_cancelled(job_b.id, timeout=0.2) is True
+
+        with worker._lock:
+            assert job_b.id not in worker._queued_or_active
+            assert job_a.id in worker._queued_or_active
+            assert worker._processing_job_id == job_a.id
+
+        job_a_release.set()
+        assert worker.wait_idle(timeout=5.0)
+
+        ep_b = library.list_episodes(job_b.season_id)
+        assert ep_b
+        assert all(ep.status == EpisodeStatus.PENDING for ep in ep_b)
+        assert all(ep.file_path is None for ep in ep_b)
+    finally:
+        worker.stop()
+
+
 def test_worker_module_has_top_level_imports_only() -> None:
     worker_file = (
         Path(__file__).resolve().parents[2]

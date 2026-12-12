@@ -105,7 +105,9 @@ def _cancel_active_jobs(
             waiting.append(job.id)
         elif job.status == JobStatus.CANCELLED:
             # A previous attempt may have cancelled the job and then timed out
-            # while the worker was still inside the download.
+            # while the worker was still inside the download; also release queued
+            # bookkeeping so wait_cancelled does not block delete.
+            worker.request_cancel(job.id)
             waiting.append(job.id)
     for job_id in waiting:
         if not worker.wait_cancelled(job_id, timeout=_CANCEL_WAIT_TIMEOUT):

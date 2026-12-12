@@ -531,3 +531,90 @@ def test_delete_series_waits_for_inflight_download(tmp_path: Path) -> None:
         assert worker._thread is not None and worker._thread.is_alive()
     finally:
         worker.stop()
+
+
+def test_delete_series_with_cancelled_job_queued_behind_running_job(
+    tmp_path: Path,
+) -> None:
+    library_root = tmp_path / "library"
+    library, jobs = _repos(tmp_path)
+    registry = AdapterRegistry([FakeSeasonAdapter(episode_count=1)])
+    ids = UuidIdGenerator()
+    job_a_entered = threading.Event()
+    job_a_release = threading.Event()
+
+    class _GateDownloader:
+        def download(
+            self,
+            media,
+            destination,
+            *,
+            on_progress=None,
+            should_abort=None,
+        ):
+            _ = media, on_progress
+            job_a_entered.set()
+            assert job_a_release.wait(timeout=5.0)
+            if should_abort and should_abort():
+                raise DownloadCancelled()
+            path = Path(destination)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b"ok")
+            return str(path)
+
+    job_a = start_season_download(
+        url="https://fake.local/season/psyren/1",
+        registry=registry,
+        jobs=jobs,
+        library=library,
+        ids=ids,
+    )
+    job_b = start_season_download(
+        url="https://fake.local/season/fool-night/1",
+        registry=registry,
+        jobs=jobs,
+        library=library,
+        ids=ids,
+    )
+    assert job_a.series_id is not None
+    assert job_b.series_id is not None
+    series_b_id = job_b.series_id
+
+    worker = DownloadWorker(
+        jobs=jobs,
+        library=library,
+        registry=registry,
+        downloader=_GateDownloader(),
+        library_root=library_root,
+        sleep=lambda _: None,
+    )
+    worker.start_background()
+    try:
+        worker.enqueue(job_a.id)
+        worker.enqueue(job_b.id)
+        assert job_a_entered.wait(timeout=5.0)
+
+        stored_b = jobs.get(job_b.id)
+        assert stored_b is not None
+        stored_b.status = JobStatus.CANCELLED
+        stored_b.dismissed_at = "2026-12-12T00:00:00+00:00"
+        jobs.save(stored_b)
+
+        delete_series(
+            series_b_id,
+            library=library,
+            jobs=jobs,
+            worker=worker,
+            disk=FsLibraryDisk(library_root),
+        )
+
+        assert library.get_series(series_b_id) is None
+        assert jobs.get(job_b.id) is not None
+        assert jobs.get(job_b.id).status == JobStatus.CANCELLED
+
+        job_a_release.set()
+        assert worker.wait_idle(timeout=5.0)
+        assert jobs.get(job_a.id) is not None
+        assert jobs.get(job_a.id).status == JobStatus.COMPLETED
+    finally:
+        worker.stop()
