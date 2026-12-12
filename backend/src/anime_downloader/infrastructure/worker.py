@@ -79,6 +79,7 @@ class DownloadWorker:
         self._thread: threading.Thread | None = None
         self._cancelled_ids: set[str] = set()
         self._abort_events: dict[str, threading.Event] = {}
+        self._processing_job_id: str | None = None
 
     def get_download_progress(self, job_id: str) -> JobDownloadProgress | None:
         with self._lock:
@@ -167,6 +168,9 @@ class DownloadWorker:
         with self._lock:
             self._cancelled_ids.add(job_id)
             event = self._abort_events.get(job_id)
+            if job_id != self._processing_job_id:
+                self._queued_or_active.discard(job_id)
+                self._job_idle.notify_all()
         if event is not None:
             event.set()
 
@@ -190,10 +194,13 @@ class DownloadWorker:
                 self._queue.task_done()
                 break
             try:
+                with self._lock:
+                    self._processing_job_id = item
                 self._process_job(item)
             finally:
                 self._clear_download_progress(item)
                 with self._lock:
+                    self._processing_job_id = None
                     self._queued_or_active.discard(item)
                     self._cancelled_ids.discard(item)
                     self._abort_events.pop(item, None)
