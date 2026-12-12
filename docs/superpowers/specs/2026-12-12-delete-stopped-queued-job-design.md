@@ -1,7 +1,7 @@
 # Library Delete Blocked by Cancelled Queued Job — Design Spec
 
 **Date:** 2026-12-12  
-**Status:** Draft (pending user review)  
+**Status:** Approved  
 **Branch:** `fix/delete-stopped-job-still-active`  
 **Parent:** [2026-11-30-cancel-and-library-delete-design.md](./2026-11-30-cancel-and-library-delete-design.md)
 
