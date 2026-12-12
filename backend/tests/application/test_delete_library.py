@@ -599,7 +599,6 @@ def test_delete_series_with_cancelled_job_queued_behind_running_job(
         stored_b.status = JobStatus.CANCELLED
         stored_b.dismissed_at = "2026-12-12T00:00:00+00:00"
         jobs.save(stored_b)
-        worker.request_cancel(job_b.id)
 
         delete_series(
             series_b_id,
